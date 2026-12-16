@@ -21,11 +21,11 @@ lại sau khi khởi động máy, cài thêm **Termux:Boot** cùng nguồn F-Dr
 nó một lần.
 
 ```bash
-pkg update && pkg install nodejs git -y
+pkg update && pkg install nodejs git gh -y
 node -v    # cần >= 20, ghi lại version thật
 cd ~
-git clone <repo-bot> locket-zalo-bot   # repo đề xuất: junex0x/locket-zalo-bot
-cd ~/locket-zalo-bot
+gh repo clone junex0x/zbot
+cd ~/zbot
 npm install   # zca-js 2.4.0 ghim đúng version (MIT); không có dependency native bắt buộc
 cp .env.example .env
 npm test      # test mock, không cần mạng/Zalo thật
@@ -51,7 +51,7 @@ chat. Hợp đồng/env đầy đủ: `docs/INTEGRATION.md`.
 
 ```bash
 termux-wake-lock          # giữ CPU thức khi tắt màn hình
-cd ~/locket-zalo-bot
+cd ~/zbot
 npm start
 ```
 
@@ -72,12 +72,12 @@ Tạo file `~/.termux/boot/start-zalo-bot.sh`:
 ```bash
 #!/data/data/com.termux/files/usr/bin/bash
 termux-wake-lock
-cd ~/locket-zalo-bot
-npm start >> ~/locket-zalo-bot/logs/bot.log 2>&1
+cd ~/zbot
+npm start >> ~/zbot/logs/bot.log 2>&1
 ```
 
 ```bash
-mkdir -p ~/.termux/boot ~/locket-zalo-bot/logs
+mkdir -p ~/.termux/boot ~/zbot/logs
 chmod +x ~/.termux/boot/start-zalo-bot.sh
 ```
 
@@ -87,8 +87,8 @@ dừng thay vì đá nhau (Zalo chỉ cho một web listener cho mỗi tài kho�
 ## Xem log / cập nhật / dừng
 
 ```bash
-tail -f ~/locket-zalo-bot/logs/bot.log   # xem log (không chứa mã/QR/nội dung bí mật)
-cd ~/locket-zalo-bot && git pull && npm install && npm test   # cập nhật
+tail -f ~/zbot/logs/bot.log   # xem log (không chứa mã/QR/nội dung bí mật)
+cd ~/zbot && git pull && npm install && npm test   # cập nhật
 termux-wake-unlock                       # thả wake-lock khi dừng bot hẳn
 ```
 

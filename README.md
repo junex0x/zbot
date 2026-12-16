@@ -10,16 +10,16 @@ ngoài** (poll hàng đợi lệnh/thông báo của admin Worker + heartbeat, g
 backend web khách bằng token phạm vi hẹp), không mở cổng vào. Điện thoại
 không giữ master key provider hay service role Supabase.
 
-Repo đề xuất: `junex0x/locket-zalo-bot` (chưa tạo/chưa push).
+Repo: `junex0x/zbot` (riêng tư). Trên Termux thư mục là `~/zbot`.
 
 ## Chạy nhanh trên Termux
 
 ```bash
-pkg update && pkg install nodejs git -y
+pkg update && pkg install nodejs git gh -y
 node -v                     # cần >= 20
 cd ~
-git clone <repo-bot> locket-zalo-bot
-cd ~/locket-zalo-bot
+gh repo clone junex0x/zbot
+cd ~/zbot
 npm install                 # cài zca-js 2.4.0 (ghim đúng version)
 cp .env.example .env        # sửa .env trên điện thoại, không commit
 npm test                    # 77 test mock, không cần mạng/Zalo thật
