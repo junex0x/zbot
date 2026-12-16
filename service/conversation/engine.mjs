@@ -446,20 +446,14 @@ export class ConversationEngine {
 
   // ---------- guide / website / personalization ----------
   startGuide(userId, username) {
-    const devices = ['iphone', 'android'].filter((d) => this.config.guide[d]);
-    if (devices.length === 0) {
-      return this.showMenu(userId, 'Hướng dẫn cài Gold chưa được cấu hình nội dung nên mình chưa thể gửi các bước cài đặt. Bạn liên hệ hỗ trợ giúp mình nhé.');
+    // iOS only (owner decision 2026-12-16): no Android guide or option.
+    if (!this.config.guide.iphone) {
+      return this.showMenu(userId, 'Hướng dẫn cài Gold cho iPhone/iPad chưa được cấu hình nội dung nên mình chưa thể gửi các bước cài đặt. Bạn liên hệ hỗ trợ giúp mình nhé.');
     }
-    if (devices.length === 2) {
-      const t = ['Bạn dùng thiết bị nào?', '1. iPhone', '2. Android', '0. Về menu'].join('\n');
-      this.setStep(userId, 'guide_device', { username }, t);
-      return [t];
-    }
-    return this.showGuide(userId, devices[0], username);
+    return this.showGuide(userId, 'iphone', username);
   }
   onGuideDevice(userId, norm, conv) {
     if (norm === '1') return this.showGuide(userId, 'iphone', conv.data.username);
-    if (norm === '2') return this.showGuide(userId, 'android', conv.data.username);
     if (norm === '0') return this.showMenu(userId);
     return this.invalid(userId, conv);
   }

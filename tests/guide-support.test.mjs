@@ -15,18 +15,17 @@ test('hướng dẫn chỉ từ config; thiếu config thì báo cần cấu hì
   assert.ok(!r.includes('Bước 1'));
 });
 
-test('hỏi thiết bị khi có cả hai; đã cài xong là ghi nhận của khách; gặp lỗi hỏi bước', async () => {
+test('chỉ iOS: vào thẳng hướng dẫn iPhone; đã cài xong là ghi nhận của khách; gặp lỗi hỏi bước', async () => {
   const bot = makeBot({ config: { guide: GUIDE } });
   const done = join(await bot.activate('u1', 'quinn.locket'));
   assert.ok(done.includes('Kích hoạt thành công'));
-  const ask = join(await bot.say('u1', '1'));
-  assert.ok(ask.includes('iPhone') && ask.includes('Android'));
   const guide = join(await bot.say('u1', '1'));
+  assert.ok(!guide.includes('Android'));
   assert.ok(guide.includes('Bước 1: Mở Cài đặt'));
   const claimed = join(await bot.say('u1', '1'));
   assert.ok(claimed.includes('ghi nhận bạn báo đã cài xong'));
   // Xem lại từ menu + báo lỗi
-  await bot.say('u1', '5'); await bot.say('u1', '2');
+  await bot.say('u1', '5');
   const askStep = join(await bot.say('u1', '2'));
   assert.ok(askStep.includes('bước nào'));
   const escalated = join(await bot.say('u1', 'bước 2 không thấy nút'));

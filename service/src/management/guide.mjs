@@ -43,5 +43,5 @@ export const DEFAULT_MANAGEMENT_GUIDE = Object.freeze({
 });
 
 export const ANDROID_GUIDE_MISSING =
-  'Hiện chưa có hướng dẫn cài Gold cho Android trong hệ thống nên mình không tự gửi các bước cài đặt. ' +
-  'Bạn gõ "hỗ trợ" để admin hướng dẫn trực tiếp nhé.';
+  'Locket Gold hiện chỉ hỗ trợ iPhone/iPad, chưa hỗ trợ Android. ' +
+  'Bạn dùng iPhone/iPad để cài giúp mình nhé, hoặc gõ "hỗ trợ" để admin tư vấn thêm.';

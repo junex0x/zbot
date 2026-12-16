@@ -345,15 +345,11 @@ test('bonus apps: view/toggle with confirm and read-back, Tier C noted', async (
   assert.equal(backend.bonusApps.get(NAME).spotify, true);
 });
 
-test('guide: iPhone steps verbatim, Android missing not invented', async () => {
+test('guide: iOS only, iPhone steps verbatim, no Android option', async () => {
   const { handler, say } = setup();
   await handler.start(U);
   let r = join(await say('3'));
-  assert.match(r, /iPhone\/iPad/); assert.match(r, /Android/);
-  r = join(await say('2'));
-  assert.match(r, /chưa có hướng dẫn cài Gold cho Android/);
-  await say('12'); // guide from menu
-  r = join(await say('1'));
+  assert.doesNotMatch(r, /2\. Android/);
   assert.match(r, /Bước 1: Mở link dns_url \(\.mobileconfig\) bằng trình duyệt Safari/);
   assert.match(r, /Bước 5: Vuốt đóng hẳn ứng dụng Locket/);
   r = join(await say('1')); // troubleshooting

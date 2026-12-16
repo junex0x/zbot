@@ -53,7 +53,7 @@ const UNSUPPORTED_TEXT = [
   '- Hiệu ứng/màu ghi chú và xóa tất cả ghi chú/khung cùng lúc: dùng website để tránh xóa nhầm.',
   '- Số ngày streak: hệ thống chỉ đổi kiểu hiển thị Streak, không đọc/ghi được con số.',
   '- Lượt dùng AI riêng cho từng username: không có số liệu riêng, chỉ có hạn mức chung theo khóa.',
-  '- Hướng dẫn cài Gold cho Android: chưa có nội dung đã duyệt trong hệ thống.',
+  '- Cài Gold trên Android: Locket Gold chỉ hỗ trợ iPhone/iPad.',
   '- Thu hồi/xóa hẳn DNS: nhà cung cấp không có chức năng này; chỉ đổi link mới được.',
 ].join('\n');
 
@@ -239,8 +239,8 @@ export class ManagementHandler {
   }
 
   #guideDevice(userId, username) {
-    const t = [`Hướng dẫn cài Gold — username: ${username}`, 'Bạn dùng thiết bị nào?', '1. iPhone/iPad', '2. Android', '0. Quay lại'].join('\n');
-    return this.#set(userId, 'mgmt_guide_device', { username }, t);
+    // iOS only (owner decision 2026-12-16): go straight to the iPhone guide.
+    return this.#showGuide(userId, username, 'iphone');
   }
   #showGuide(userId, username, device) {
     const guide = this.#guide();
