@@ -67,6 +67,7 @@ export function createBot({
     downloader: theDownloader,
     onLinkMore: (zaloUserId) => engine.startLink(zaloUserId),
     onUnlink: (zaloUserId, username) => engine.startUnlink(zaloUserId, username),
+    onActivateAnother: (zaloUserId) => engine.startActivation(zaloUserId),
   });
   engine.management = theManagement;
   engine.syncManagementOwners = syncOwners;
@@ -80,6 +81,29 @@ export function createBot({
   });
   const perUser = new PerUserQueue();
 
+  // Conversation activity reporting to the admin queue: the existing event
+  // path does not dedupe (reportEvent mints a fresh eventId per call), so
+  // throttle here — report only when step / managed username / display
+  // name changes for that customer. Payload never carries message text.
+  const lastConversationReport = new Map(); // zaloUserId -> {key, displayName}
+  function reportConversation(event) {
+    if (!event?.zaloUserId || event.isOwn || event.isGroup) return;
+    const mgmt = theManagement.sessionInfo?.(event.zaloUserId) ?? null;
+    const conv = engine.conv(event.zaloUserId);
+    const step = mgmt?.step ?? conv?.step ?? 'menu';
+    const managedUsername = mgmt?.username ?? conv?.managedUsername
+      ?? engine.knownUsername(event.zaloUserId) ?? null;
+    const prev = lastConversationReport.get(event.zaloUserId);
+    const displayName = event.displayName ?? prev?.displayName ?? null;
+    const key = [step, managedUsername ?? '', displayName ?? ''].join('|');
+    if (prev?.key === key) return;
+    lastConversationReport.set(event.zaloUserId, { key, displayName });
+    // Fire-and-forget: reporting must never delay or break the chat reply.
+    poller.reportEvent('conversation', {
+      zaloUserId: event.zaloUserId, displayName, managedUsername, step,
+    }).catch(() => {});
+  }
+
   /** Inbound private message -> ordered handling -> replies via adapter.
    * Routing (pause/takeover/management-first/menu fallthrough) lives in
    * ConversationEngine.handle so direct engine calls behave identically. */
@@ -88,6 +112,7 @@ export function createBot({
       status.markEvent();
       const replies = await engine.handle(event);
       for (const text of replies) await theAdapter.sendText(event.zaloUserId, text);
+      reportConversation(event);
       await notifications.flush().catch(() => {}); // notification failure never breaks chat/orders
       return replies;
     });

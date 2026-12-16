@@ -57,7 +57,8 @@ test('nhiều username, hủy liên kết giữ nguyên đơn/quyền lợi, hi�
   const detail = join(await bot.say('u1', '3'));
   assert.ok(detail.includes('Username: olaf.locket'));
   assert.ok(detail.includes('Cá nhân hóa trong bot'));
-  const confirm = join(await bot.say('u1', '5')); // hủy liên kết
+  assert.ok(detail.includes('4. Cài Gold (DNS)') && detail.includes('5. Cài khóa AI') && detail.includes('6. Xem lại mã truy cập'));
+  const confirm = join(await bot.say('u1', '9')); // hủy liên kết
   assert.ok(confirm.includes('vẫn được giữ nguyên'));
   const done = join(await bot.say('u1', '1'));
   assert.ok(done.includes('Đã hủy liên kết'));

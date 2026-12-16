@@ -48,7 +48,9 @@ export function extractAttachment(content) {
  * Normalize a zca listener message to the core event shape, or null when it
  * must be ignored (group, own message, unknown thread type).
  * Event: { eventId, zaloUserId, text, isGroup:false, isOwn:false, at,
- *          attachment?: {url, fileName?, size?} }
+ *          displayName?, attachment?: {url, fileName?, size?} }
+ * displayName comes from data.dName when Zalo provides it (sender's Zalo
+ * display name, for admin conversation reporting; never message text).
  */
 export function normalizeZcaMessage(message, ThreadType = { User: 0, Group: 1 }) {
   if (!message || message.isSelf) return null;
@@ -58,9 +60,12 @@ export function normalizeZcaMessage(message, ThreadType = { User: 0, Group: 1 })
   if (!zaloUserId) return null;
   const content = data.content;
   const attachment = typeof content === 'string' ? null : extractAttachment(content);
+  const displayName = typeof data.dName === 'string' && data.dName.trim()
+    ? data.dName.trim().slice(0, 100) : null;
   return {
     eventId: data.msgId ? `zca:${data.msgId}` : (data.cliMsgId ? `zca:${data.cliMsgId}` : null),
     zaloUserId,
+    ...(displayName ? { displayName } : {}),
     text: typeof content === 'string' ? content : '',
     isGroup: false,
     isOwn: false,

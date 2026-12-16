@@ -134,3 +134,26 @@ test('đơn hết hạn hiển thị đúng; DNS/mã chỉ gửi khi backend cho
   const list = join(await bot.say('u1', '4'));
   assert.ok(list.includes('Đã hết hạn'));
 });
+
+test('sau kích hoạt: cài khóa AI và xem lại mã truy cập qua management', async () => {
+  const bot = makeBot();
+  const done = join(await bot.activate('u1', 'post.locket'));
+  assert.ok(done.includes('2. Cài khóa AI'));
+  assert.ok(done.includes('3. Xem lại mã truy cập'));
+  const ai = join(await bot.say('u1', '2')); // deep-link nhóm AI
+  assert.ok(ai.includes('AI — TRẠNG THÁI VÀ CÀI ĐẶT'));
+  assert.ok(ai.includes('Username: post.locket'));
+  await bot.say('u1', 'menu');
+
+  const bot2 = makeBot();
+  await bot2.activate('u1', 'code.locket');
+  bot2.managementBackend.accessCodes.set('code.locket', 'CODE-POST-1');
+  const confirm = join(await bot2.say('u1', '3')); // xem lại mã: xác nhận trước
+  assert.ok(confirm.includes('XEM LẠI MÃ TRUY CẬP'));
+  assert.ok(!confirm.includes('CODE-POST-1'));
+  assert.equal(bot2.managementBackend.callsFor('getAccessCode').length, 0);
+  const shown = join(await bot2.say('u1', '1'));
+  assert.ok(shown.includes('CODE-POST-1'));
+  assert.ok(shown.includes('xóa tin nhắn này'));
+  assert.ok(!bot2.logs.join('\n').includes('CODE-POST-1'));
+});

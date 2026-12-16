@@ -14,7 +14,7 @@ Caidat, `api-reference.json` (hướng dẫn Gold).
 | `service/src/management/validate.mjs` | Kiểm tra ghi chú/ngày/preferences/PNG khung/URL đính kèm (chống SSRF) |
 | `service/src/management/guide.mjs` | Hướng dẫn Gold nguyên văn từ `api-reference.json`; Android = thiếu, không bịa |
 | `service/src/management/index.mjs` | Export gộp |
-| `service/test/management.test.mjs` | 25 test `node:test` với mock |
+| `service/test/management.test.mjs` | 36 test `node:test` với mock |
 
 Module nằm ở `service/src/management/` + `service/test/`; `npm test` ở gốc
 chạy cả test core + management + HTTP/adapter/wiring.
@@ -23,8 +23,16 @@ chạy cả test core + management + HTTP/adapter/wiring.
 
 1. Menu chính mục "3. Quản lý Locket của tôi" → đã liên kết thì
    `await mgmt.start(zaloUserId)`; chưa liên kết thì luồng liên kết bằng mã
-   truy cập của core. Màn chọn của management có liên kết thêm/hủy liên kết
-   qua callback về core.
+   truy cập của core. Nhiều username: màn tổng quan hiện từng username kèm
+   gói, hạn Gold + số ngày còn lại (backend `overview`, lỗi từng tài khoản
+   thì dòng đó báo chưa tải được, không chặn cả màn), kèm mua/kích hoạt cho
+   username khác (callback `onActivateAnother` → core `startActivation`) và
+   liên kết thêm. Một username: màn chọn hiện dòng gói/hạn/số ngày còn lại
+   và hành động nhanh Cài Gold (DNS), Cài khóa AI (mở thẳng nhóm AI), Xem
+   lại mã truy cập, Đổi username (khi >1), mua/kích hoạt username khác,
+   liên kết thêm/hủy liên kết qua callback về core. Sau kích hoạt dùng thử,
+   core deep-link `mgmt.startAt(zaloUserId, username, 'ai'|'access-code')`
+   (kiểm tra username đã liên kết trước, nhóm tự guard quyền backend).
 2. Mỗi sự kiện tin riêng → `const r = await mgmt.handle(event)` trước khi
    vào engine; `r === null` nghĩa là không thuộc bước quản lý, core xử lý
    tiếp (kể cả "menu"); mảng chuỗi là các tin gửi theo thứ tự.
@@ -43,16 +51,31 @@ chạy cả test core + management + HTTP/adapter/wiring.
    `POST {BOT_BACKEND_URL}/api/bot/management {method, params}` theo hợp
    đồng ký HMAC (`docs/INTEGRATION.md`); điện thoại không giữ master key.
    Backend quyết quyền + hết hạn, gọi provider, dịch lỗi sang tiếng Việt,
-   không trả mã lỗi thô/bí mật.
+   không trả mã lỗi thô/bí mật. Hai action web khách riêng:
+   `POST /api/bot/overview {zaloUserId}` →
+   `{accounts:[{username,plan,active,expiresAt,accessExpiresAt}]}` và
+   `POST /api/bot/access-code {zaloUserId,username}` →
+   `{accessCode, unavailable?}` (mock cùng hình; mã chỉ hiện một lần cho
+   chủ đã xác minh sau xác nhận mới, không vào log/phiên/store).
 7. Phiên quản lý giữ trong bộ nhớ tiến trình (không ghi store) để byte ảnh
    tải lên không bị lưu bền; hết hạn theo `sessionTtlMs`, hủy/xong là xóa.
+8. Báo cáo hội thoại: adapter lấy `displayName` từ `data.dName` khi có;
+   `service/index.mjs` gửi sự kiện `conversation`
+   `{zaloUserId, displayName, managedUsername, step}` qua hàng đợi admin
+   (`poller.postEvent`), throttle chỉ khi bước/username/tên thay đổi
+   (đường sự kiện hiện tại không tự dedupe), không bao giờ kèm nội dung tin.
+9. Mua gói trả phí (core): chọn gói xong khách chọn username (đã liên kết /
+   nhập username khác / chưa quyết định) rồi mới hiện mẫu tin liên hệ admin
+   nêu đúng username; vẫn không tạo đơn/thu tiền trong bot.
 
 ## Bảng ánh xạ tính năng → trạng thái
 
 | Tính năng | Operation | Trạng thái trong bot |
 |---|---|---|
+| Tổng quan nhiều username (gói, hạn Gold, số ngày còn lại từng tài khoản) + mua/kích hoạt username khác + liên kết thêm; màn chọn 1 username có dòng gói/hạn và hành động nhanh DNS/AI/mã truy cập/đổi username | `overview` | Đã tích hợp; lỗi từng tài khoản degrade riêng, không chặn màn |
 | Chọn username đã liên kết → website / trong bot / hướng dẫn Gold | — | Đã tích hợp; luôn hiện username đang quản lý |
-| Thông tin tài khoản (gói, trạng thái, kích hoạt/hạn Gold giờ VN, hạn web, đếm ghi chú/khung, quyền) | `account.get` | Đã tích hợp |
+| Xem lại mã truy cập | `access-code` | Đã tích hợp; xác nhận mới trước khi lấy mã, hiện một lần cho chủ đã xác minh trong chat riêng kèm cảnh báo giữ riêng + xóa tin chứa mã, không vào log/phiên (gửi lại lựa chọn sai không hiện lại mã); backend chưa cấp lại được thì nói rõ + đường hỗ trợ/admin |
+| Thông tin tài khoản (gói, trạng thái, kích hoạt/hạn Gold giờ VN, số ngày Gold còn lại, hạn web, đếm ghi chú/khung, quyền) + menu hành động nhanh sau thông tin (DNS, AI, mã truy cập, hướng dẫn, đổi username; 0 = về menu nhóm như các màn khác) | `account.get` | Đã tích hợp |
 | Ghi chú: xem/thêm/sửa/xóa (xác nhận)/ghim/bỏ ghim; tối đa 20, 46 ký tự (đếm UTF-16 thận trọng, báo rõ emoji/dấu có thể tính hơn 1) | `notes.*`, `pinned.*` | Đã tích hợp, gồm đổi màu nền 23 theme contract + ngẫu nhiên (ghi chú và ghim), hiệu ứng tuyết `notes.effect`/`pinned.effect`, xóa tất cả `notes.clear` (xác nhận, giữ ghim), đều đọc lại xác nhận |
 | Khung Photobooth: xem/thêm/đổi tên/xóa (xác nhận)/xóa tất cả `frames.clear` (xác nhận số lượng, đọc lại trống)/ảnh xem trước riêng | `frames.*` | Đã tích hợp. Chỉ JSON base64; kiểm tra PNG đúng 1080×1080, alpha thật (palette bị từ chối), body ~8,5 KB; sai là báo đúng chỗ cần sửa, không tự thu nhỏ/mangle. Hạn mức thật từ contract presets qua backend `quota` (10/loại, tổng 40 theo contract hiện tại): bot hiện đã dùng/còn lại theo loại; thiếu quota thì nói rõ hạn mức do hệ thống quy định. Mâu thuẫn tài liệu 16 vs 40 vẫn chưa chốt với provider |
 | Widget: mode/theme/sinh nhật/ngày yêu/sự kiện riêng/Tết/kiểu đếm; đặt lại tất cả (xác nhận, cảnh báo xóa cả Reaction/Streak) | `preferences.get/save/reset` | Đã tích hợp; đọc hiện tại trước, chỉ gửi trường được chọn, đọc lại xác nhận |
@@ -64,6 +87,7 @@ chạy cả test core + management + HTTP/adapter/wiring.
 | Đĩa nhạc: hiệu ứng/chế độ âm thanh/bản nhạc có sẵn | Ngoài contract (Tier C, chỉ có code) | Chỉnh cài đặt + đọc lại xác nhận; tải ảnh đĩa (JPG/PNG/WEBP/GIF) và âm thanh (MP3/M4A/AAC/OGG/WAV) qua đính kèm chat, trần 4 MB như web, kiểm tra magic bytes + xác nhận trước khi gửi; xóa ảnh/âm thanh đang dùng có xác nhận. Ghi rõ giới hạn provider (tài liệu phụ ghi 8 MB) và hiển thị trong Locket chưa xác minh — chỉ báo hệ thống đã nhận, từ chối thì báo đúng, mơ hồ là Cần kiểm tra |
 | Ứng dụng tặng kèm (YouTube/Spotify/SoundCloud/Wink/Duolingo) | Ngoài contract (Tier C) | Xem/bật/tắt (xác nhận) + đọc lại, ghi rõ chưa xác minh; trạng thái không rõ hiện "Chưa có số liệu" |
 | Hướng dẫn cài Gold iPhone/iPad + xử lý sự cố + AI HD | `api-reference.json` guides | Nguyên văn qua config. Android: **thiếu nội dung đã duyệt** — bot nói rõ và chuyển hỗ trợ, không bịa bước/DNS/link |
+| Người đã xem Locket | — | Không hỗ trợ: danh sách người xem không được hệ thống cung cấp qua API, bot nói rõ không xem được ai đã xem (mục Tính năng khác và hỗ trợ) |
 | Ví/nạp tiền/gói đại lý, `/fun/*`, API admin | — | Không đưa vào menu khách |
 
 ## Quy tắc đã ép trong code
@@ -76,7 +100,8 @@ chạy cả test core + management + HTTP/adapter/wiring.
 - Chỉ báo "đã lưu" sau khi backend xác nhận (+ đọc lại với
   preferences/nhạc/ứng dụng/ngày Gold); timeout/mơ hồ → "Cần kiểm tra",
   không tự gửi lại.
-- Không bí mật trong log/phản hồi kỹ thuật; link DNS không vào log; khóa AI
+- Không bí mật trong log/phản hồi kỹ thuật; link DNS không vào log; mã truy
+  cập chỉ hiện một lần sau xác nhận mới, không vào log/phiên/store; khóa AI
   chỉ hỏi qua chat sau cảnh báo + xác nhận che khóa (chủ duyệt 16/12/2026),
   không ghi log/store/audit, không hiển thị lại; lỗi provider không lộ mã thô.
 - File tải lên: chỉ URL đính kèm từ adapter, https + allowlist host + chặn
@@ -85,8 +110,12 @@ chạy cả test core + management + HTTP/adapter/wiring.
 
 ## Kiểm thử
 
-`npm test` — gồm 25 test management (mock):
-luồng vào/chọn username, thông tin tài khoản, tắt nhóm theo config, ghi chú
+`npm test` — gồm 36 test management (mock):
+luồng vào/tổng quan nhiều username (gói/hạn/số ngày, degrade từng tài
+khoản, mua-kích hoạt/liên kết thêm/đổi username), màn chọn hành động nhanh
+DNS/AI/mã truy cập một lần sau xác nhận + chưa cấp lại được + chặn username
+của khách khác, deep-link sau kích hoạt, thông tin tài khoản + menu hành
+động nhanh, tắt nhóm theo config, ghi chú
 CRUD/ghim/giới hạn 20 + 46/xác nhận xóa, khung kiểm tra 1080/alpha/palette/
 quá nặng + luồng tải/xem trước/đổi tên/xóa + SSRF + quota đầy, Widget/
 Reaction/Streak chỉ-gửi-trường-được-chọn + đọc lại, ngày hợp lệ/không hợp

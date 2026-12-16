@@ -84,21 +84,45 @@ export class ConversationEngine {
       '0. Quay lại',
     ].join('\n');
   }
-  contactText(userId, packageKey) {
-    const username = this.knownUsername(userId);
+  contactText(packageKey, username = null) {
     const template = username
       ? `Chào admin, mình muốn mua Locket Gold ${this.config.packageNames[packageKey]} cho username ${username}.`
       : `Chào admin, mình muốn mua Locket Gold ${this.config.packageNames[packageKey]}.`;
     return [
       'LIÊN HỆ MUA GOLD', '',
       `Gói bạn chọn: ${this.config.packageNames[packageKey]}`,
-      `Giá: ${formatVnd(this.config.prices[packageKey])}`, '',
+      `Giá: ${formatVnd(this.config.prices[packageKey])}`,
+      `Username: ${username ?? 'Chưa quyết định'}`, '',
       'Mở Zalo chính thức của admin để được hỗ trợ mua:',
       this.config.adminContactUrl, '',
       'Bạn có thể sao chép lời nhắn:',
       `“${template}”`, '',
       '0. Quay lại bảng giá',
     ].join('\n');
+  }
+  /** Paid package chosen: pick which username it is for (linked list,
+   *  type another, or not decided yet) so the admin template names the
+   *  right username. Never creates an order or charges anything. */
+  showPriceUsername(userId, packageKey) {
+    const linked = this.linksFor(userId).map((l) => l.username);
+    const lines = [
+      'MUA GOLD — CHỌN USERNAME', '',
+      `Gói bạn chọn: ${this.config.packageNames[packageKey]}`,
+      `Giá: ${formatVnd(this.config.prices[packageKey])}`, '',
+      'Bạn muốn mua gói này cho username nào?', '',
+    ];
+    linked.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
+    lines.push(`${linked.length + 1}. Nhập username khác`,
+      `${linked.length + 2}. Chưa quyết định username`, '',
+      '0. Quay lại bảng giá');
+    const t = lines.join('\n');
+    this.setStep(userId, 'price_username', { packageKey, usernames: linked }, t);
+    return [t];
+  }
+  showPriceContact(userId, packageKey, username) {
+    const t = this.contactText(packageKey, username);
+    this.setStep(userId, 'price_contact', { packageKey, username }, t);
+    return [t];
   }
 
   // ---------- entry ----------
@@ -159,6 +183,8 @@ export class ConversationEngine {
     switch (step) {
       case 'menu': return this.onMenu(zaloUserId, norm, text);
       case 'price': return this.onPrice(zaloUserId, norm);
+      case 'price_username': return this.onPriceUsername(zaloUserId, norm, conv);
+      case 'price_username_input': return this.onPriceUsernameInput(zaloUserId, text, conv);
       case 'price_contact': return this.onPriceContact(zaloUserId, norm, conv);
       case 'activation_choose': return this.onActivationChoose(zaloUserId, norm, conv);
       case 'activation_username': return this.onActivationUsername(zaloUserId, text, conv);
@@ -191,6 +217,11 @@ export class ConversationEngine {
   }
   goBack(userId) {
     const step = this.conv(userId)?.step;
+    if (['price_username', 'price_username_input', 'price_contact'].includes(step)) {
+      const t = this.priceText();
+      this.setStep(userId, 'price', {}, t);
+      return [t];
+    }
     if (['activation_confirm', 'activation_owned'].includes(step)) return this.startActivation(userId);
     if (['guide', 'guide_device', 'guide_error', 'personalize_choice', 'personalize_group', 'personalize_option', 'unlink_confirm'].includes(step)) {
       const username = this.knownUsername(userId);
@@ -216,13 +247,42 @@ export class ConversationEngine {
     if (norm === '1' || norm === '2') {
       // Paid choices NEVER create orders / charge / activate.
       const key = norm === '1' ? 'year' : 'lifetime';
-      const t = this.contactText(userId, key);
-      this.setStep(userId, 'price_contact', {}, t);
-      return [t];
+      return this.showPriceUsername(userId, key);
     }
     if (norm === '3') return this.startActivation(userId);
     if (norm === '0') return this.showMenu(userId);
     return this.invalid(userId, this.conv(userId));
+  }
+  onPriceUsername(userId, norm, conv) {
+    const { packageKey, usernames } = conv.data;
+    if (norm === '0') {
+      const t = this.priceText();
+      this.setStep(userId, 'price', {}, t);
+      return [t];
+    }
+    const n = Number(norm);
+    if (Number.isInteger(n) && n >= 1 && n <= usernames.length) {
+      return this.showPriceContact(userId, packageKey, usernames[n - 1]);
+    }
+    if (n === usernames.length + 1) {
+      const t = ['MUA GOLD — NHẬP USERNAME', '',
+        `Gói bạn chọn: ${this.config.packageNames[packageKey]}`, '',
+        'Gửi username Locket bạn muốn mua gói này.',
+        'Ví dụ: ten.cua.ban', '',
+        'Nhập đúng username, không gửi tên hiển thị hoặc mật khẩu.', '',
+        'Gõ hủy để dừng hoặc quay lại để trở về bảng giá.'].join('\n');
+      this.setStep(userId, 'price_username_input', { packageKey }, t);
+      return [t];
+    }
+    if (n === usernames.length + 2) return this.showPriceContact(userId, packageKey, null);
+    return this.invalid(userId, conv);
+  }
+  onPriceUsernameInput(userId, text, conv) {
+    const username = String(text).trim().toLowerCase();
+    if (!USERNAME_RE.test(username)) {
+      return ['Username chưa hợp lệ. Yêu cầu: 3–30 ký tự gồm chữ thường, số, dấu chấm hoặc gạch dưới. Hãy kiểm tra và gửi lại.', conv.lastPrompt];
+    }
+    return this.showPriceContact(userId, conv.data.packageKey, username);
   }
   onPriceContact(userId, norm, conv) {
     if (norm === '0') {
@@ -452,9 +512,11 @@ export class ConversationEngine {
       const next = [
         'BẠN MUỐN LÀM GÌ TIẾP THEO?', '',
         '1. Hướng dẫn cài Gold',
-        '2. Cá nhân hóa trên website',
-        '3. Cá nhân hóa trong bot',
-        '4. Liên hệ hỗ trợ', '',
+        '2. Cài khóa AI',
+        '3. Xem lại mã truy cập',
+        '4. Cá nhân hóa trên website',
+        '5. Cá nhân hóa trong bot',
+        '6. Liên hệ hỗ trợ', '',
         '0. Về menu chính',
       ].join('\n');
       frames.push(next);
@@ -483,9 +545,18 @@ export class ConversationEngine {
   async onPostActivation(userId, norm, conv) {
     const username = conv.data.username;
     if (norm === '1') return this.startGuide(userId, username);
-    if (norm === '2') return this.websitePersonalization(userId, username);
-    if (norm === '3') return this.startBotPersonalization(userId, username);
-    if (norm === '4') return this.startSupport(userId, { username, orderId: conv.data.orderId });
+    if (norm === '2' || norm === '3') {
+      // Deep-link into the management handler (AI group / access-code
+      // confirmation); it re-checks ownership before anything sensitive.
+      if (this.management?.startAt) {
+        this.syncManagementOwners?.(userId);
+        return this.management.startAt(userId, username, norm === '2' ? 'ai' : 'access-code');
+      }
+      return this.startBotPersonalization(userId, username);
+    }
+    if (norm === '4') return this.websitePersonalization(userId, username);
+    if (norm === '5') return this.startBotPersonalization(userId, username);
+    if (norm === '6') return this.startSupport(userId, { username, orderId: conv.data.orderId });
     if (norm === '0') return this.showMenu(userId);
     return this.invalid(userId, conv);
   }
@@ -661,7 +732,13 @@ export class ConversationEngine {
         const lines = ['THÔNG TIN LOCKET', '', `Username: ${acc.username}`,
           `Gói: ${acc.plan ?? 'Chưa có thông tin'}`,
           `Trạng thái Gold: ${acc.active === undefined ? 'Chưa có thông tin' : (acc.active ? 'Đang hoạt động' : 'Chưa hoạt động hoặc đã hết hạn')}`];
-        if (acc.expiresAt) lines.push(`Hết hạn Gold: ${formatTimeVN(acc.expiresAt)}`);
+        if (acc.expiresAt) {
+          lines.push(`Hết hạn Gold: ${formatTimeVN(acc.expiresAt)}`);
+          const diff = Date.parse(acc.expiresAt) - this.now();
+          lines.push(`Thời gian Gold còn lại: ${Number.isNaN(diff)
+            ? 'Chưa có thông tin'
+            : diff <= 0 ? 'đã hết hạn' : `còn khoảng ${Math.ceil(diff / 86400000)} ngày`}`);
+        }
         return this.showManageDetail(userId, username, lines.join('\n'));
       }
       case '2': return this.websitePersonalization(userId, username);

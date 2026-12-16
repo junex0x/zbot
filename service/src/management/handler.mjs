@@ -15,8 +15,10 @@
 // operation; fresh reads before edits; only requested fields sent;
 // confirmations for delete/major changes; success claimed only after the
 // backend confirms; ambiguous writes => "Cần kiểm tra", never auto-retried;
-// no secrets in logs or replies (DNS link only to the verified owner in
-// private chat; AI key attach in chat only after an explicit warning +
+// no secrets in logs or replies (DNS link and the access code only to the
+// verified owner in private chat — the code once, after a fresh
+// confirmation, never in the session prompt; AI key attach in chat only
+// after an explicit warning +
 // masked confirmation, held in in-memory session only, never logged,
 // echoed, or persisted — owner approved 2026-12-16).
 
@@ -55,13 +57,14 @@ const UNSUPPORTED_TEXT = [
   'TÍNH NĂNG KHÁC VÀ HỖ TRỢ', '',
   '- Số ngày Streak: hiện chỉ hỗ trợ đổi kiểu hiển thị, không sửa số ngày.',
   '- Lượt dùng AI riêng cho từng username: hiện chưa có dữ liệu thống kê riêng.',
+  '- Người đã xem Locket: danh sách người xem không được hệ thống cung cấp qua API, nên bot không xem được ai đã xem Locket của bạn.',
   '- Cài Gold: Locket Gold chỉ hỗ trợ iPhone/iPad, chưa hỗ trợ Android.',
   '- Hồ sơ cài Gold (DNS): tạo link mới không mặc nhiên thu hồi mọi hồ sơ cũ, và hệ thống không có chức năng thu hồi hẳn link DNS.',
 ].join('\n');
 
 export class ManagementHandler {
   constructor({ backend, config = {}, linksFor, logger = null, now = () => Date.now(), downloader = null,
-    onLinkMore = null, onUnlink = null }) {
+    onLinkMore = null, onUnlink = null, onActivateAnother = null }) {
     if (!backend) throw new Error('ManagementHandler cần backend client');
     this.backend = backend;
     this.config = config;
@@ -72,6 +75,7 @@ export class ManagementHandler {
     // Core-owned link/unlink flows, offered on the choice screen when wired.
     this.onLinkMore = onLinkMore; // async (userId) -> replies[]
     this.onUnlink = onUnlink; // async (userId, username) -> replies[]
+    this.onActivateAnother = onActivateAnother; // async (userId) -> replies[] (core startActivation)
     this.sessions = new Map();
   }
 
@@ -124,32 +128,188 @@ export class ManagementHandler {
   }
 
   // ---------- entry ----------
-  async start(userId) {
+  async #usernames(userId) {
     const links = (await this.linksFor(userId)) ?? [];
-    const usernames = links.map((l) => (typeof l === 'string' ? l : l.username)).filter(Boolean);
+    return links.map((l) => (typeof l === 'string' ? l : l.username)).filter(Boolean);
+  }
+
+  /** Plan/expiry per username via backend overview, degrading per account:
+   *  overview failure (or no overview method) falls back to getAccount per
+   *  username; an account that still fails maps to null and is shown as
+   *  "chưa tải được" instead of blocking the whole screen. */
+  async #accountsByUsername(userId, usernames) {
+    const map = new Map(usernames.map((u) => [u, null]));
+    if (typeof this.backend.getOverview === 'function') {
+      try {
+        const r = await this.backend.getOverview({ zaloUserId: userId });
+        for (const acc of r?.accounts ?? []) {
+          if (acc?.username && map.has(acc.username)) map.set(acc.username, acc);
+        }
+        return map;
+      } catch { /* fall through to per-account reads */ }
+    }
+    await Promise.all(usernames.map(async (u) => {
+      try { map.set(u, await this.backend.getAccount({ zaloUserId: userId, username: u })); }
+      catch { /* stays null: degraded line for this account only */ }
+    }));
+    return map;
+  }
+
+  #daysLeftText(expiresAt) {
+    const t = Date.parse(expiresAt ?? '');
+    if (Number.isNaN(t)) return null;
+    const diff = t - this.now();
+    if (diff <= 0) return 'đã hết hạn';
+    return `còn khoảng ${Math.ceil(diff / 86400000)} ngày`;
+  }
+
+  /** Framed plan/expiry lines for one account (overview + choice screens). */
+  #planLines(account, indent = '') {
+    if (!account) return [`${indent}Chưa tải được thông tin gói lúc này.`];
+    const lines = [`${indent}Gói: ${account.plan ?? 'Chưa có thông tin'}`];
+    if (account.expiresAt) {
+      const left = this.#daysLeftText(account.expiresAt);
+      lines.push(`${indent}Hết hạn Gold: ${formatTimeVN(account.expiresAt)}${left ? ` (${left})` : ''}`);
+    } else {
+      lines.push(`${indent}Hết hạn Gold: Chưa có thông tin`);
+    }
+    if (account.active === false) lines.push(`${indent}Trạng thái Gold: Chưa hoạt động hoặc đã hết hạn`);
+    return lines;
+  }
+
+  async start(userId) {
+    const usernames = await this.#usernames(userId);
     if (!usernames.length) {
       this.#clear(userId);
       return ['LOCKET CỦA TÔI\n\nBạn chưa liên kết tài khoản Locket với Zalo này.\n\nGõ menu để chọn Dùng thử Gold 24 giờ hoặc liên kết Locket đã có bằng mã truy cập.'];
     }
     if (usernames.length === 1) return this.#choice(userId, usernames[0]);
+    const accounts = await this.#accountsByUsername(userId, usernames);
     const lines = ['CHỌN LOCKET MUỐN QUẢN LÝ', ''];
-    usernames.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
-    lines.push('', '0. Về menu chính');
-    return this.#set(userId, 'mgmt_choose_username', { usernames }, lines.join('\n'));
+    usernames.forEach((u, i) => {
+      lines.push(`${i + 1}. ${u}`, ...this.#planLines(accounts.get(u), '   '), '');
+    });
+    const actions = [];
+    if (this.onActivateAnother) actions.push(['activate-another', 'Mua/kích hoạt Gold cho username khác']);
+    if (this.onLinkMore) actions.push(['link-more', 'Liên kết thêm Locket']);
+    actions.forEach(([, label], i) => lines.push(`${usernames.length + i + 1}. ${label}`));
+    if (actions.length) lines.push('');
+    lines.push('0. Quay lại');
+    return this.#set(userId, 'mgmt_choose_username',
+      { usernames, actions: actions.map(([id]) => id) }, lines.join('\n'));
   }
 
-  #choice(userId, username) {
-    const t = [
+  /** Deep link into one management group for an already-linked username
+   *  (post-activation shortcuts). Ownership is checked against the core
+   *  links first; the group itself still runs the backend guard. */
+  async startAt(userId, username, group = 'choice') {
+    const usernames = await this.#usernames(userId);
+    if (!username || !usernames.includes(username)) {
+      this.#clear(userId);
+      return [[
+        'CẦN XÁC MINH QUYỀN QUẢN LÝ', '',
+        ...(username ? [`Username: ${username}`, ''] : []),
+        'Bạn cần xác minh quyền quản lý username này trước khi tiếp tục.',
+        'Gõ menu để mở Locket của tôi hoặc liên hệ hỗ trợ.',
+      ].join('\n')];
+    }
+    if (group === 'choice') return this.#choice(userId, username);
+    if (group === 'access-code') return this.#accessCodeConfirm(userId, username, 'choice');
+    return this.#openGroup(userId, username, group);
+  }
+
+  /** Current management step/username for conversation reporting (no text). */
+  sessionInfo(userId) {
+    const s = this.sessions.get(userId);
+    if (!s) return null;
+    return { step: s.step, username: s.data?.username ?? null };
+  }
+
+  async #choice(userId, username, prefixFrame = null) {
+    const [usernames, accounts] = await Promise.all([
+      this.#usernames(userId),
+      this.#accountsByUsername(userId, [username]),
+    ]);
+    const actions = [
+      ['website', 'Cá nhân hóa trên website'],
+      ['in-bot', 'Cá nhân hóa trong bot'],
+      ['guide', 'Hướng dẫn cài Gold'],
+      ['dns', 'Cài Gold (DNS)'],
+      ['ai', 'Cài khóa AI'],
+      ['access-code', 'Xem lại mã truy cập'],
+    ];
+    if (usernames.length > 1) actions.push(['switch', 'Đổi username']);
+    if (this.onActivateAnother) actions.push(['activate-another', 'Mua/kích hoạt Gold cho username khác']);
+    if (this.onLinkMore) actions.push(['link-more', 'Liên kết thêm Locket']);
+    if (this.onUnlink) actions.push(['unlink', 'Hủy liên kết với Zalo này']);
+    const lines = [
       'LOCKET CỦA BẠN', '',
+      `Username: ${username}`,
+      ...this.#planLines(accounts.get(username)), '',
+      ...actions.map(([, label], i) => `${i + 1}. ${label}`), '',
+      '0. Quay lại',
+    ];
+    this.#set(userId, 'mgmt_choice',
+      { username, actions: actions.map(([id]) => id) }, lines.join('\n'));
+    return prefixFrame ? [prefixFrame, lines.join('\n')] : [lines.join('\n')];
+  }
+
+  /** Fresh confirmation before the access code is fetched/shown once. */
+  async #accessCodeConfirm(userId, username, returnTo = 'choice') {
+    const g = await this.#guard(userId, username);
+    if (g.error) { this.#clear(userId); return [g.error]; }
+    const t = [
+      'XEM LẠI MÃ TRUY CẬP', '',
       `Username: ${username}`, '',
-      '1. Cá nhân hóa trên website',
-      '2. Cá nhân hóa trong bot',
-      '3. Hướng dẫn cài Gold',
-      ...(this.onLinkMore ? ['4. Liên kết thêm Locket'] : []),
-      ...(this.onUnlink ? ['5. Hủy liên kết với Zalo này'] : []), '',
+      'Mã truy cập sẽ hiện một lần trong cuộc trò chuyện riêng này.',
+      'Giữ riêng mã này, không chia sẻ cho người khác.',
+      'Sau khi xem, bạn nên xóa tin nhắn chứa mã.', '',
+      '1. Hiện mã truy cập',
       '0. Quay lại',
     ].join('\n');
-    return this.#set(userId, 'mgmt_choice', { username }, t);
+    return this.#set(userId, 'mgmt_access_code_confirm', { username, returnTo }, t);
+  }
+
+  #accessCodeReturn(userId, username, returnTo, frame) {
+    return returnTo === 'account'
+      ? this.#accountQuickMenu(userId, username, null, frame)
+      : this.#choice(userId, username, frame);
+  }
+
+  async #showAccessCode(userId, username, returnTo) {
+    const g = await this.#guard(userId, username);
+    if (g.error) { this.#clear(userId); return [g.error]; }
+    let result = null;
+    if (typeof this.backend.getAccessCode === 'function') {
+      try {
+        result = await this.backend.getAccessCode({ zaloUserId: userId, username });
+      } catch (e) {
+        if (e?.code === 'FORBIDDEN') { this.#clear(userId); return [this.#errorText(e, username)]; }
+        result = null; // unavailable path below, never a guessed code
+      }
+    }
+    if (!result?.accessCode) {
+      const lines = [
+        'CHƯA XEM ĐƯỢC MÃ TRUY CẬP', '',
+        `Username: ${username}`, '',
+        'Hệ thống hiện chưa cung cấp lại mã truy cập cho tài khoản này qua bot.',
+        'Bạn gõ "hỗ trợ" để nhắn bot kiểm tra giúp bạn.',
+      ];
+      if (this.config.adminContactUrl) lines.push('Hoặc liên hệ admin:', this.config.adminContactUrl);
+      return this.#accessCodeReturn(userId, username, returnTo, lines.join('\n'));
+    }
+    this.#log('access-code.view', username); // action only, never the code
+    // The code lives only in this one frame: not in the session prompt,
+    // so an invalid reply can never resend it.
+    const frame = [
+      'MÃ TRUY CẬP CỦA BẠN', '',
+      `Username: ${username}`, '',
+      'Mã truy cập:',
+      result.accessCode, '',
+      'Giữ riêng mã này, không chia sẻ cho người khác.',
+      'Bạn nên xóa tin nhắn này sau khi lưu mã ở nơi an toàn.',
+    ].join('\n');
+    return this.#accessCodeReturn(userId, username, returnTo, frame);
   }
 
   #menu(userId, username, prefix) {
@@ -191,29 +351,68 @@ export class ManagementHandler {
     switch (s.step) {
       case 'mgmt_choose_username': {
         if (n === '0') { this.#clear(userId); return null; }
-        const u = s.data.usernames[Number(n) - 1];
-        return u ? this.#choice(userId, u) : this.#invalid(s);
+        const idx = Number(n);
+        const u = s.data.usernames[idx - 1];
+        if (u) return this.#choice(userId, u);
+        const action = (s.data.actions ?? [])[idx - s.data.usernames.length - 1];
+        if (action === 'activate-another' && this.onActivateAnother) {
+          this.#clear(userId); return this.onActivateAnother(userId);
+        }
+        if (action === 'link-more' && this.onLinkMore) {
+          this.#clear(userId); return this.onLinkMore(userId);
+        }
+        return this.#invalid(s);
       }
       case 'mgmt_choice': {
         if (n === '0') { this.#clear(userId); return null; }
-        if (n === '1') {
-          this.#clear(userId);
-          return [[
-            'CÁ NHÂN HÓA TRÊN WEBSITE', '',
-            `Username: ${username}`, '',
-            'Mở trang quản lý:',
-            this.#siteUrl(), '',
-            'Đăng nhập bằng username và mã truy cập của bạn, sau đó chọn mục muốn chỉnh và lưu thay đổi.', '',
-            'Bạn cũng có thể tiếp tục chỉnh ngay trong bot.',
-          ].join('\n')];
+        const action = (s.data.actions ?? [])[Number(n) - 1];
+        switch (action) {
+          case 'website':
+            this.#clear(userId);
+            return [[
+              'CÁ NHÂN HÓA TRÊN WEBSITE', '',
+              `Username: ${username}`, '',
+              'Mở trang quản lý:',
+              this.#siteUrl(), '',
+              'Đăng nhập bằng username và mã truy cập của bạn, sau đó chọn mục muốn chỉnh và lưu thay đổi.', '',
+              'Bạn cũng có thể tiếp tục chỉnh ngay trong bot.',
+            ].join('\n')];
+          case 'in-bot': {
+            const g = await this.#guard(userId, username);
+            return g.error ? (this.#clear(userId), [g.error]) : this.#menu(userId, username);
+          }
+          case 'guide': return this.#guideDevice(userId, username);
+          case 'dns': return this.#openGroup(userId, username, 'dns');
+          case 'ai': return this.#openGroup(userId, username, 'ai');
+          case 'access-code': return this.#accessCodeConfirm(userId, username, 'choice');
+          case 'switch': return this.start(userId);
+          case 'activate-another':
+            if (this.onActivateAnother) { this.#clear(userId); return this.onActivateAnother(userId); }
+            return this.#invalid(s);
+          case 'link-more':
+            if (this.onLinkMore) { this.#clear(userId); return this.onLinkMore(userId); }
+            return this.#invalid(s);
+          case 'unlink':
+            if (this.onUnlink) { this.#clear(userId); return this.onUnlink(userId, username); }
+            return this.#invalid(s);
+          default: return this.#invalid(s);
         }
-        if (n === '2') {
-          const g = await this.#guard(userId, username);
-          return g.error ? (this.#clear(userId), [g.error]) : this.#menu(userId, username);
+      }
+      case 'mgmt_account_quick': {
+        if (n === '0') return this.#menu(userId, username);
+        const action = (s.data.actions ?? [])[Number(n) - 1];
+        switch (action) {
+          case 'dns': return this.#openGroup(userId, username, 'dns');
+          case 'ai': return this.#openGroup(userId, username, 'ai');
+          case 'access-code': return this.#accessCodeConfirm(userId, username, 'account');
+          case 'guide': return this.#guideDevice(userId, username);
+          case 'switch': return this.start(userId);
+          default: return this.#invalid(s);
         }
-        if (n === '3') return this.#guideDevice(userId, username);
-        if (n === '4' && this.onLinkMore) { this.#clear(userId); return this.onLinkMore(userId); }
-        if (n === '5' && this.onUnlink) { this.#clear(userId); return this.onUnlink(userId, username); }
+      }
+      case 'mgmt_access_code_confirm': {
+        if (n === '0') return this.#accessCodeReturn(userId, username, s.data.returnTo, null);
+        if (n === '1') return this.#showAccessCode(userId, username, s.data.returnTo);
         return this.#invalid(s);
       }
       case 'mgmt_menu': {
@@ -305,6 +504,8 @@ export class ManagementHandler {
     ];
     if (a.activatedAt) lines.push(`Kích hoạt: ${formatTimeVN(a.activatedAt)}`);
     lines.push(`Hết hạn Gold: ${a.expiresAt ? formatTimeVN(a.expiresAt) : 'Chưa có thông tin'}`);
+    const left = this.#daysLeftText(a.expiresAt);
+    lines.push(`Thời gian Gold còn lại: ${left ?? 'Chưa có thông tin'}`);
     if (a.accessExpiresAt) lines.push(`Hạn quản lý web/bot: ${formatTimeVN(a.accessExpiresAt)}`);
     lines.push(`Ghi chú đang dùng: ${a.notesCount ?? 'Chưa có thông tin'}/${NOTE_MAX_COUNT}`,
       `Khung ảnh Photobooth: ${a.framesCount ?? 'Chưa có thông tin'}`,
@@ -312,7 +513,28 @@ export class ManagementHandler {
     if (a.eligibleBuy !== null && a.eligibleBuy !== undefined) {
       lines.push(`Có thể mua/gia hạn: ${a.eligibleBuy ? 'Có' : 'Không/Chưa rõ'}`);
     }
-    return this.#menu(userId, username, lines.join('\n') + expiredNote);
+    return this.#accountQuickMenu(userId, username, lines.join('\n') + expiredNote);
+  }
+
+  /** Quick actions after account info (0 = back to the group menu, the
+   *  same back target as every other feature screen). */
+  async #accountQuickMenu(userId, username, infoText = null, prefixFrame = null) {
+    const usernames = await this.#usernames(userId);
+    const actions = [
+      ['dns', 'Cài Gold (DNS)'],
+      ['ai', 'Cài khóa AI'],
+      ['access-code', 'Xem lại mã truy cập'],
+      ['guide', 'Hướng dẫn cài Gold'],
+    ];
+    if (usernames.length > 1) actions.push(['switch', 'Đổi username']);
+    const lines = [];
+    if (infoText) lines.push(infoText, '');
+    lines.push('BẠN MUỐN LÀM GÌ TIẾP THEO?', '', `Username: ${username}`, '',
+      ...actions.map(([, label], i) => `${i + 1}. ${label}`), '',
+      '0. Quay lại');
+    this.#set(userId, 'mgmt_account_quick',
+      { username, actions: actions.map(([id]) => id) }, lines.join('\n'));
+    return prefixFrame ? [prefixFrame, lines.join('\n')] : [lines.join('\n')];
   }
 
   // ---------- notes ----------

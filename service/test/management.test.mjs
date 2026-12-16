@@ -24,7 +24,7 @@ function makePng({ w = 1080, h = 1080, colorType = 6, pad = 0, trns = false } = 
   return new Uint8Array(Buffer.concat(parts));
 }
 
-function setup({ backendOpts = {}, config = {}, links, downloader, logs = [] } = {}) {
+function setup({ backendOpts = {}, config = {}, links, downloader, logs = [], now, callbacks = {} } = {}) {
   const backend = new MockManagementBackend({
     owners: { [U]: [NAME] },
     accounts: { [NAME]: { plan: 'trial', status: 'active', active: true, activatedAt: '2026-12-16T01:00:00Z', expiresAt: '2026-12-17T01:00:00Z' } },
@@ -35,6 +35,7 @@ function setup({ backendOpts = {}, config = {}, links, downloader, logs = [] } =
     backend,
     config: {
       customerSiteUrl: 'https://hinalkg12.vercel.app',
+      adminContactUrl: 'https://zalo.me/admin-test',
       managementGuide: DEFAULT_MANAGEMENT_GUIDE,
       attachmentHosts: ['files.zalo.example'],
       ...config,
@@ -42,6 +43,8 @@ function setup({ backendOpts = {}, config = {}, links, downloader, logs = [] } =
     linksFor: () => links ?? [{ username: NAME }],
     logger: { info: (m, meta) => logs.push(`${m} ${JSON.stringify(meta)}`) },
     downloader: downloader ?? (async () => makePng()),
+    now,
+    ...callbacks,
   });
   let seq = 0;
   const say = (text, extra = {}) => handler.handle({ eventId: `e${++seq}`, zaloUserId: U, text, ...extra });
@@ -429,6 +432,7 @@ test('unsupported list explained, never faked', async () => {
   assert.match(r, /Số ngày Streak/);
   assert.match(r, /Lượt dùng AI riêng/);
   assert.match(r, /Android/);
+  assert.match(r, /Người đã xem Locket: danh sách người xem không được hệ thống cung cấp qua API/);
 });
 
 test('permission: other customer username blocked on every operation', async () => {
@@ -454,6 +458,8 @@ test('expired package: reads allowed, writes blocked with explanation', async ()
   let r = join(await say('1')); // account still readable
   assert.match(r, /THÔNG TIN LOCKET/);
   assert.match(r, /Quyền chỉnh sửa hiện đã hết hạn/);
+  assert.match(r, /BẠN MUỐN LÀM GÌ TIẾP THEO\?/); // account quick actions
+  await say('0'); // back to group menu
   r = join(await say('2')); // notes list readable
   assert.match(r, /cũ/);
   await say('2'); // add
@@ -621,4 +627,178 @@ test('frames: real quota shown when backend provides it, honest wording otherwis
   await noQuota.toMenu();
   r = join(await noQuota.say('3'));
   assert.match(r, /Hạn mức khung do hệ thống quy định/);
+});
+
+test('overview: multi-username plan/expiry/days-left, activate/link options, switch', async () => {
+  const calls = [];
+  const { handler, say } = setup({
+    now: () => Date.parse('2026-12-16T01:00:00Z'),
+    links: [{ username: NAME }, { username: 'other.name' }],
+    backendOpts: {
+      owners: { [U]: [NAME, 'other.name'] },
+      accounts: {
+        [NAME]: { plan: 'trial', active: true, expiresAt: '2026-12-17T01:00:00Z' },
+        'other.name': { plan: '1 năm', active: true, expiresAt: '2026-12-28T01:00:00Z' },
+      },
+    },
+    callbacks: {
+      onActivateAnother: async () => { calls.push('activate'); return ['KÍCH HOẠT USERNAME KHÁC']; },
+      onLinkMore: async () => { calls.push('link'); return ['LIÊN KẾT THÊM']; },
+    },
+  });
+  let r = join(await handler.start(U));
+  assert.match(r, /1\. hina\.test\n {3}Gói: trial\n {3}Hết hạn Gold: .*17\/12\/2026.*\(còn khoảng 1 ngày\)/);
+  assert.match(r, /2\. other\.name\n {3}Gói: 1 năm\n {3}Hết hạn Gold: .*28\/12\/2026.*\(còn khoảng 12 ngày\)/);
+  assert.match(r, /3\. Mua\/kích hoạt Gold cho username khác/);
+  assert.match(r, /4\. Liên kết thêm Locket/);
+  assert.match(r, /0\. Quay lại/);
+  r = join(await say('3')); // buy/activate for another username -> core callback
+  assert.match(r, /KÍCH HOẠT USERNAME KHÁC/);
+  assert.deepEqual(calls, ['activate']);
+  await handler.start(U);
+  r = join(await say('4')); // link another -> core callback
+  assert.match(r, /LIÊN KẾT THÊM/);
+  assert.deepEqual(calls, ['activate', 'link']);
+  await handler.start(U);
+  r = join(await say('2')); // choose other.name: plan line + switch option
+  assert.match(r, /Username: other\.name\nGói: 1 năm/);
+  assert.match(r, /còn khoảng 12 ngày/);
+  assert.match(r, /7\. Đổi username/);
+  assert.match(r, /8\. Mua\/kích hoạt Gold cho username khác/);
+  r = join(await say('7')); // switch -> back to overview
+  assert.match(r, /CHỌN LOCKET MUỐN QUẢN LÝ/);
+  assert.match(r, /other\.name/);
+});
+
+test('overview: one account failing degrades per-account, screen still works', async () => {
+  const { handler, say } = setup({
+    now: () => Date.parse('2026-12-16T01:00:00Z'),
+    links: [{ username: NAME }, { username: 'other.name' }],
+    // overview endpoint down + other.name not owned -> only that line degrades
+    backendOpts: { failNext: { getOverview: 'UNAVAILABLE' } },
+  });
+  const r = join(await handler.start(U));
+  assert.match(r, /1\. hina\.test\n {3}Gói: trial/);
+  assert.match(r, /2\. other\.name\n {3}Chưa tải được thông tin gói lúc này\./);
+  assert.match(r, /0\. Quay lại/);
+  assert.match(join(await say('1')), /Username: hina\.test/);
+});
+
+test('choice quick actions: plan line, DNS, AI direct, access code once after confirm', async () => {
+  const logs = [];
+  const { backend, handler, say } = setup({
+    logs,
+    now: () => Date.parse('2026-12-16T01:00:00Z'),
+    backendOpts: { accessCodes: { [NAME]: 'CODE-ONCE-1' } },
+  });
+  let r = join(await handler.start(U)); // single username choice screen
+  assert.match(r, /Username: hina\.test\nGói: trial\nHết hạn Gold: .*\(còn khoảng 1 ngày\)/);
+  assert.match(r, /4\. Cài Gold \(DNS\)/);
+  assert.match(r, /5\. Cài khóa AI/);
+  assert.match(r, /6\. Xem lại mã truy cập/);
+  assert.doesNotMatch(r, /Đổi username/); // only one username linked
+  r = join(await say('4')); // DNS install screen (link + guide options)
+  assert.match(r, /HỒ SƠ CÀI GOLD \(DNS\)/);
+  assert.match(r, /3\. Hướng dẫn cài Gold/);
+  await say('0'); await say('0'); // group menu -> choice
+  r = join(await say('5')); // AI group directly
+  assert.match(r, /AI — TRẠNG THÁI VÀ CÀI ĐẶT/);
+  await say('0'); await say('0'); // group menu -> choice
+  r = join(await say('6')); // access code: fresh confirmation first
+  assert.match(r, /XEM LẠI MÃ TRUY CẬP/);
+  assert.match(r, /hiện một lần/);
+  assert.ok(!r.includes('CODE-ONCE-1'));
+  assert.equal(backend.callsFor('getAccessCode').length, 0); // not fetched before confirm
+  r = join(await say('9')); // invalid: prompt resent, still no code
+  assert.ok(!r.includes('CODE-ONCE-1'));
+  assert.equal(backend.callsFor('getAccessCode').length, 0);
+  const frames = await say('1'); // confirm -> code once + back to choice
+  r = join(frames);
+  assert.match(r, /MÃ TRUY CẬP CỦA BẠN/);
+  assert.equal(r.split('CODE-ONCE-1').length - 1, 1); // shown exactly once
+  assert.match(r, /Giữ riêng mã này, không chia sẻ/);
+  assert.match(r, /xóa tin nhắn này/);
+  assert.match(frames[1], /LOCKET CỦA BẠN/);
+  assert.ok(!frames[1].includes('CODE-ONCE-1')); // session prompt never carries it
+  assert.ok(!logs.join('\n').includes('CODE-ONCE-1'));
+  assert.equal(backend.callsFor('getAccessCode').length, 1);
+  // cancel path shows nothing
+  await say('6');
+  r = join(await say('0'));
+  assert.match(r, /LOCKET CỦA BẠN/);
+  assert.ok(!r.includes('CODE-ONCE-1'));
+  assert.equal(backend.callsFor('getAccessCode').length, 1);
+});
+
+test('access code unavailable: honest text + support path, ownership enforced', async () => {
+  const { backend, handler, say } = setup(); // no accessCodes seeded
+  await handler.start(U);
+  await say('6');
+  const r = join(await say('1'));
+  assert.match(r, /CHƯA XEM ĐƯỢC MÃ TRUY CẬP/);
+  assert.match(r, /chưa cung cấp lại mã truy cập/);
+  assert.match(r, /gõ "hỗ trợ"/);
+  assert.match(r, /https:\/\/zalo\.me\/admin-test/);
+  // deep link for a username this Zalo does not manage: blocked, no fetch
+  const blocked = join(await handler.startAt(U, 'victim.name', 'access-code'));
+  assert.match(blocked, /CẦN XÁC MINH QUYỀN QUẢN LÝ/);
+  assert.equal(backend.callsFor('getAccessCode').length, 1); // only the owner call above
+  await assert.rejects(
+    backend.getAccessCode({ zaloUserId: 'zalo-2', username: NAME }),
+    (e) => e.code === 'FORBIDDEN');
+  const overview = await backend.getOverview({ zaloUserId: U });
+  assert.deepEqual(overview.accounts.map((a) => a.username), [NAME]);
+  assert.equal(overview.accounts[0].plan, 'trial');
+});
+
+test('startAt deep links: ai group and access-code confirmation', async () => {
+  const { handler, say } = setup({ backendOpts: { accessCodes: { [NAME]: 'CODE-DEEP-1' } } });
+  let r = join(await handler.startAt(U, NAME, 'ai'));
+  assert.match(r, /AI — TRẠNG THÁI VÀ CÀI ĐẶT/);
+  assert.match(r, /Username: hina\.test/);
+  r = join(await handler.startAt(U, NAME, 'access-code'));
+  assert.match(r, /XEM LẠI MÃ TRUY CẬP/);
+  assert.ok(!r.includes('CODE-DEEP-1'));
+  r = join(await say('1'));
+  assert.ok(r.includes('CODE-DEEP-1'));
+  assert.deepEqual(handler.sessionInfo(U).step, 'mgmt_choice');
+  assert.equal(handler.sessionInfo(U).username, NAME);
+});
+
+test('account info: days-left line then quick-action menu, consistent back', async () => {
+  const { handler, say, toMenu } = setup({
+    now: () => Date.parse('2026-12-16T01:00:00Z'),
+    links: [{ username: NAME }, { username: 'other.name' }],
+    backendOpts: {
+      owners: { [U]: [NAME, 'other.name'] },
+      accessCodes: { [NAME]: 'CODE-ACC-1' },
+    },
+  });
+  await handler.start(U);
+  await say('1'); // choose hina.test
+  await say('2'); // in-bot group menu
+  let r = join(await say('1')); // account info
+  assert.match(r, /THÔNG TIN LOCKET/);
+  assert.match(r, /Thời gian Gold còn lại: còn khoảng 1 ngày/);
+  assert.match(r, /BẠN MUỐN LÀM GÌ TIẾP THEO\?/);
+  assert.match(r, /1\. Cài Gold \(DNS\)/);
+  assert.match(r, /2\. Cài khóa AI/);
+  assert.match(r, /3\. Xem lại mã truy cập/);
+  assert.match(r, /4\. Hướng dẫn cài Gold/);
+  assert.match(r, /5\. Đổi username/);
+  assert.match(r, /0\. Quay lại/);
+  r = join(await say('2')); // AI directly from account info
+  assert.match(r, /AI — TRẠNG THÁI VÀ CÀI ĐẶT/);
+  await say('0'); // group menu
+  r = join(await say('1')); // account again
+  await say('3'); // access code confirm (returns to account quick menu)
+  const frames = await say('1');
+  assert.ok(frames[0].includes('CODE-ACC-1'));
+  assert.match(frames[1], /BẠN MUỐN LÀM GÌ TIẾP THEO\?/);
+  assert.ok(!frames[1].includes('CODE-ACC-1'));
+  r = join(await say('0')); // back = group menu, like other feature screens
+  assert.match(r, /CÁ NHÂN HÓA LOCKET/);
+  await say('1'); // account
+  r = join(await say('5')); // switch username -> overview
+  assert.match(r, /CHỌN LOCKET MUỐN QUẢN LÝ/);
 });

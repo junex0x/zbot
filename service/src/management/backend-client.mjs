@@ -44,6 +44,16 @@
 //   getBonusApps -> { apps: {youtube: bool|null, ...} }   // Tier C
 //   setBonusApp({app, enabled}) -> { apps }               // Tier C, read-back
 //
+// Customer-web bot actions (separate POST actions, not management methods):
+//   getOverview({zaloUserId})
+//     -> { accounts: [{username, plan, active, expiresAt, accessExpiresAt}] }
+//        POST 'overview'
+//   getAccessCode({zaloUserId, username})
+//     -> { accessCode: string|null, unavailable?: boolean }
+//        POST 'access-code'; the code is shown once to the verified owner
+//        in private chat after a fresh confirmation — never log/echo it
+//        anywhere else, never store it in the bot.
+//
 // Error codes: FORBIDDEN, EXPIRED, QUOTA_FULL, BODY_TOO_LARGE,
 // INVALID_IMAGE, INVALID_INPUT, NOT_FOUND, TIMEOUT, AMBIGUOUS, UNAVAILABLE.
 
@@ -86,6 +96,8 @@ export class MockManagementBackend {
     for (const [u, v] of Object.entries(opts.dns ?? {})) this.dns.set(u, v);
     for (const [u, v] of Object.entries(opts.music ?? {})) this.music.set(u, { ...v });
     for (const [u, v] of Object.entries(opts.bonusApps ?? {})) this.bonusApps.set(u, { ...v });
+    this.accessCodes = new Map(Object.entries(opts.accessCodes ?? {}));
+    this.accessCodeUnavailable = new Set(opts.accessCodeUnavailable ?? []);
     this.frameQuota = opts.frameQuota ?? null;
     this.failNext = { ...(opts.failNext ?? {}) };
     this.calls = [];
@@ -131,6 +143,36 @@ export class MockManagementBackend {
       framesCount: (this.frames.get(username) ?? []).length,
       eligibleTrial: a.eligibleTrial ?? null, eligibleBuy: a.eligibleBuy ?? null,
     };
+  }
+
+  /** Overview of every username this Zalo manages (POST 'overview'). */
+  async getOverview({ zaloUserId }) {
+    this.#record('getOverview', { zaloUserId });
+    const usernames = [...(this.owners.get(zaloUserId) ?? [])];
+    return {
+      accounts: usernames.map((username) => {
+        const a = this.accounts.get(username) ?? {};
+        return {
+          username, plan: a.plan ?? null,
+          active: a.active ?? !this.expired.has(username),
+          expiresAt: a.expiresAt ?? null,
+          accessExpiresAt: a.accessExpiresAt ?? null,
+        };
+      }),
+    };
+  }
+
+  /** Access code for the verified owner only (POST 'access-code').
+   *  Recorded payload carries no code material; the returned code must
+   *  never be logged or persisted by callers. */
+  async getAccessCode({ zaloUserId, username }) {
+    this.#record('getAccessCode', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    const accessCode = this.accessCodes.get(username) ?? null;
+    if (!accessCode || this.accessCodeUnavailable.has(username)) {
+      return { accessCode: null, unavailable: true };
+    }
+    return { accessCode };
   }
 
   async listNotes({ zaloUserId, username }) {
@@ -444,12 +486,26 @@ export class HttpManagementBackend {
     for (const method of MANAGEMENT_METHODS) {
       this[method] = (params = {}) => this.#call(method, params);
     }
+    // Customer-web bot actions: direct POST actions, reads only (never
+    // ambiguous-write handling, never auto-retried by this client).
+    this.getOverview = ({ zaloUserId } = {}) => this.#callAction('overview', { zaloUserId });
+    this.getAccessCode = ({ zaloUserId, username } = {}) =>
+      this.#callAction('access-code', { zaloUserId, username });
   }
 
   async #call(method, params) {
     try {
       return await this.client.post('management', { method, params },
         { ambiguousOnFailure: MANAGEMENT_WRITES.has(method) });
+    } catch (e) {
+      if (e instanceof BotHttpError) throw new ManagementBackendError(e.code, e.message);
+      throw e;
+    }
+  }
+
+  async #callAction(action, body) {
+    try {
+      return await this.client.post(action, body);
     } catch (e) {
       if (e instanceof BotHttpError) throw new ManagementBackendError(e.code, e.message);
       throw e;
