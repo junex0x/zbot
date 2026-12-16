@@ -273,7 +273,10 @@ export class ZcaJsAdapter {
       // LoginQRCallbackEventType: 0 generated, 1 expired, 2 scanned,
       // 3 declined, 4 got login info.
       if (event?.type === 0) {
-        qrPayload = event.data?.image ?? event.data?.code ?? null;
+        const rawQr = event.data?.image ?? event.data?.code ?? null;
+        // zca-js strips the data: prefix; admin UI renders data URLs only.
+        qrPayload = rawQr && !String(rawQr).startsWith('data:')
+          ? `data:image/png;base64,${rawQr}` : rawQr;
         event.actions?.saveToFile?.(this.qrPath)?.catch?.(() => {});
         if (qrPayload && deliver) {
           Promise.resolve(deliver({ qrPayload, qrPath: this.qrPath })).catch(() => {});
@@ -300,10 +303,11 @@ export class ZcaJsAdapter {
         this.#attach(api);
         this.logger?.info('Đăng nhập Zalo bằng QR thành công');
         return true;
-      } catch {
+      } catch (err) {
         if (!this.stopped && generation === this.generation) {
           this.setState('needs-relogin');
-          this.logger?.warn('Đăng nhập QR chưa thành công, cần yêu cầu QR lại');
+          this.logger?.warn('Đăng nhập QR chưa thành công, cần yêu cầu QR lại',
+            { error: String(err?.message ?? err).slice(0, 300) });
         }
         resolveQr(null);
         return false;

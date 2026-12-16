@@ -9,7 +9,7 @@ begin;
 alter table public.zalo_command_queue add column if not exists dedupe_key text;
 alter table public.zalo_command_queue add column if not exists attempts integer not null default 0;
 create unique index if not exists zalo_command_queue_dedupe_idx
-  on public.zalo_command_queue(dedupe_key) where dedupe_key is not null;
+  on public.zalo_command_queue(dedupe_key);
 alter table public.zalo_command_queue drop constraint if exists zalo_command_queue_type_check;
 alter table public.zalo_command_queue add constraint zalo_command_queue_type_check
   check (type in ('request_qr','config_sync','takeover','return_to_bot','test_send',
@@ -18,7 +18,7 @@ alter table public.zalo_command_queue add constraint zalo_command_queue_type_che
 alter table public.zalo_notifications add column if not exists dedupe_key text;
 alter table public.zalo_notifications add column if not exists last_error text;
 create unique index if not exists zalo_notifications_dedupe_idx
-  on public.zalo_notifications(dedupe_key) where dedupe_key is not null;
+  on public.zalo_notifications(dedupe_key);
 
 alter table public.zalo_bot_status add column if not exists last_error text;
 alter table public.zalo_conversations add column if not exists paused boolean not null default false;

@@ -181,7 +181,8 @@ export class Poller {
         this.store.put('processedCommands', item.id, { at: new Date(this.now()).toISOString(), type: item.type });
         handled += 1;
       } catch (err) {
-        this.logger?.warn('Xử lý lệnh admin thất bại', { type: item.type });
+        this.logger?.warn('Xử lý lệnh admin thất bại',
+          { type: item.type, error: String(err?.message ?? err).slice(0, 300) });
         continue; // leave unacked for bounded redelivery by the server
       }
       await this.queueClient.ack(item.id).catch(() => {});
