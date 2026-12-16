@@ -16,12 +16,15 @@
 // confirmations for delete/major changes; success claimed only after the
 // backend confirms; ambiguous writes => "Cần kiểm tra", never auto-retried;
 // no secrets in logs or replies (DNS link only to the verified owner in
-// private chat; AI keys are never asked for in chat).
+// private chat; AI key attach in chat only after an explicit warning +
+// masked confirmation, held in in-memory session only, never logged,
+// echoed, or persisted — owner approved 2026-12-16).
 
 import {
   validateNoteText, parseDateVN, formatDateVN, formatTimeVN,
   validatePreferenceField, validateFrameImage, validatePreviewImage,
   validateAttachmentUrl, validateEmojiSet, validateMusicFile,
+  validateAiAccountId, validateAiToken, validateAiRawKey, maskAiKeyLabel,
   NOTE_MAX_COUNT, NOTE_MAX_CHARS, NOTE_THEMES, noteThemeLabel,
   MUSIC_UPLOAD_MAX_BYTES,
   FRAME_MAX_DOWNLOAD_BYTES, WIDGET_MODES, WIDGET_THEMES, COUNT_PRESETS,
@@ -50,11 +53,10 @@ export const MANAGEMENT_GROUPS = [
 
 const UNSUPPORTED_TEXT = [
   'TÍNH NĂNG KHÁC VÀ HỖ TRỢ', '',
-  '- Nhập hoặc đổi khóa AI và kiểm tra khóa AI: thực hiện trên website đã xác thực; không nhận khóa trong chat.',
   '- Số ngày Streak: hiện chỉ hỗ trợ đổi kiểu hiển thị, không sửa số ngày.',
   '- Lượt dùng AI riêng cho từng username: hiện chưa có dữ liệu thống kê riêng.',
   '- Cài Gold: Locket Gold chỉ hỗ trợ iPhone/iPad, chưa hỗ trợ Android.',
-  '- Hồ sơ cài Gold (DNS): tạo link mới không mặc nhiên thu hồi mọi hồ sơ cũ.',
+  '- Hồ sơ cài Gold (DNS): tạo link mới không mặc nhiên thu hồi mọi hồ sơ cũ, và hệ thống không có chức năng thu hồi hẳn link DNS.',
 ].join('\n');
 
 export class ManagementHandler {
@@ -384,7 +386,9 @@ export class ManagementHandler {
     frames.forEach((f, i) => lines.push(
       `${i + 1}. ${f.name} — ${f.shots} ô ảnh — ảnh xem trước: ${f.hasPreview ? 'Đã có' : 'Chưa có'}`));
     if (frames.length) lines.push('');
-    lines.push(`${frames.length + 1}. Thêm khung mới`, '', '0. Quay lại');
+    lines.push(`${frames.length + 1}. Thêm khung mới`);
+    if (frames.length) lines.push(`${frames.length + 2}. Xóa tất cả khung`);
+    lines.push('', '0. Quay lại');
     return this.#set(userId, 'mgmt_frames', { username, frames }, lines.join('\n'));
   }
 
@@ -502,10 +506,12 @@ export class ManagementHandler {
       ai.shared
         ? 'Tài khoản đang dùng khóa chung. Hạn mức được tính chung, không phải số lượt dùng riêng của username này.'
         : 'Hiện chưa có dữ liệu lượt dùng AI riêng cho username này.', '',
-      '1. Hướng dẫn cài AI trên website');
-    if (ai.configured) lines.push('2. Xóa khóa AI đang gắn');
+      '1. Gắn hoặc đổi khóa AI trong bot');
+    if (ai.configured) lines.push('2. Kiểm tra khóa AI đang gắn');
+    lines.push('3. Hướng dẫn cài AI trên website');
+    if (ai.configured) lines.push('4. Xóa khóa AI đang gắn');
     lines.push('', '0. Quay lại', '',
-      'Không gửi Account ID, Token hoặc khóa bí mật qua Zalo.');
+      'Chỉ gửi khóa AI trong cuộc trò chuyện riêng này khi bot yêu cầu, và xóa tin chứa khóa sau khi gắn xong.');
     return this.#set(userId, 'mgmt_ai', { username, configured: ai.configured }, lines.join('\n'));
   }
 
@@ -750,6 +756,14 @@ export class ManagementHandler {
             '1. Đổi tên khung', '2. Thêm hoặc đổi ảnh xem trước', '3. Xóa khung', '', '0. Quay lại'].join('\n');
           return this.#set(userId, 'mgmt_frame_item', { username, frameId: f.id, frameName: f.name, shots: f.shots }, t);
         }
+        if (idx === frames.length + 2 && frames.length) {
+          const t = ['XÓA TẤT CẢ KHUNG ẢNH', '', `Username: ${username}`,
+            `Số khung sẽ xóa: ${frames.length}`, '',
+            'Toàn bộ khung ảnh Photobooth của username này sẽ bị xóa.',
+            'Bot không có chức năng khôi phục thao tác này.', '',
+            '1. Xác nhận xóa tất cả', '0. Giữ nguyên'].join('\n');
+          return this.#set(userId, 'mgmt_frames_clear_confirm', { username, count: frames.length }, t);
+        }
         if (idx === frames.length + 1) {
           return this.#set(userId, 'mgmt_frame_name', { username },
             ['THÊM KHUNG — ĐẶT TÊN', '', `Username: ${username}`, '',
@@ -758,6 +772,20 @@ export class ManagementHandler {
               'Gõ hủy để dừng.'].join('\n'));
         }
         return this.#invalid(s);
+      }
+      case 'mgmt_frames_clear_confirm': {
+        if (n === '0') return this.#framesList(userId, username);
+        if (n !== '1') return this.#invalid(s);
+        const g = await this.#guard(userId, username, { write: true });
+        if (g.error) return this.#framesList(userId, username, g.error);
+        try {
+          await this.backend.clearFrames({ zaloUserId: userId, username });
+          this.#log('frames.clear', username);
+          const after = await this.backend.listFrames({ zaloUserId: userId, username });
+          return this.#framesList(userId, username, after.frames.length === 0
+            ? `Đã xóa tất cả khung ảnh của username ${username}.`
+            : 'Thay đổi đang được kiểm tra. Chưa thể xác nhận đã xóa hết khung; bạn mở lại mục Khung ảnh sau ít phút, chưa cần gửi lại thao tác.');
+        } catch (e) { return this.#framesList(userId, username, this.#errorText(e, username)); }
       }
       case 'mgmt_frame_name': {
         const name = text.trim();
@@ -1013,6 +1041,29 @@ export class ManagementHandler {
       case 'mgmt_ai': {
         if (n === '0') return back();
         if (n === '1') {
+          const t = ['GẮN KHÓA AI TRONG BOT', '', `Username: ${username}`, '',
+            'Lưu ý trước khi gửi khóa:',
+            '- Khóa bạn gửi sẽ nằm trong lịch sử cuộc trò chuyện Zalo này.',
+            '- Chỉ gửi khóa trong cuộc trò chuyện riêng này, không gửi ở nơi khác.',
+            '- Sau khi gắn xong, bạn nên xóa tin nhắn chứa khóa.',
+            '- Bot không hiển thị lại khóa và không lưu khóa trong bot.', '',
+            '1. Tôi hiểu, tiếp tục gắn khóa', '0. Quay lại'].join('\n');
+          return this.#set(userId, 'mgmt_ai_attach_warn', { username }, t);
+        }
+        if (n === '2' && s.data.configured) {
+          const g = await this.#guard(userId, username, { write: true });
+          if (g.error) return this.#ai(userId, username, g.error);
+          try {
+            const r = await this.backend.testAiKey({ zaloUserId: userId, username });
+            this.#log('ai.test', username);
+            return this.#ai(userId, username, r.valid === true
+              ? `Khóa AI của username ${username} đang hoạt động tốt.`
+              : r.valid === false
+                ? `Khóa AI của username ${username} chưa hoạt động. Bạn gắn lại khóa khác hoặc liên hệ hỗ trợ nhé.`
+                : 'Chưa xác định được trạng thái khóa AI. Bạn thử kiểm tra lại sau ít phút nhé.');
+          } catch (e) { return this.#ai(userId, username, this.#errorText(e, username)); }
+        }
+        if (n === '3') {
           const lines = [
             'CÀI ĐẶT AI TRÊN WEBSITE', '',
             `Username: ${username}`, '',
@@ -1020,19 +1071,83 @@ export class ManagementHandler {
             '2. Đăng nhập bằng username và mã truy cập.',
             '3. Vào mục AI và mở Hướng dẫn cấu hình.',
             '4. Nhập thông tin được yêu cầu trên website, sau đó lưu.', '',
-            'Không gửi Account ID, Token hoặc khóa bí mật qua Zalo.',
+            'Bạn cũng có thể gắn khóa ngay trong bot ở mục 1.',
           ];
           const aiGuide = this.#guide().ai;
           if (aiGuide?.steps?.length) lines.push('', aiGuide.title, '', ...aiGuide.steps);
           return this.#ai(userId, username, lines.join('\n'));
         }
-        if (n === '2' && s.data.configured) {
+        if (n === '4' && s.data.configured) {
           const t = ['XÓA KHÓA AI', '', `Username: ${username}`, '',
             'AI có thể không sử dụng được cho đến khi bạn cấu hình lại.', '',
             '1. Xác nhận xóa khóa', '0. Giữ nguyên'].join('\n');
           return this.#set(userId, 'mgmt_ai_delete_confirm', { username }, t);
         }
         return this.#invalid(s);
+      }
+      case 'mgmt_ai_attach_warn': {
+        if (n === '0') return this.#ai(userId, username);
+        if (n !== '1') return this.#invalid(s);
+        const g = await this.#guard(userId, username, { write: true });
+        if (g.error) return this.#ai(userId, username, g.error);
+        const t = ['GẮN KHÓA AI — CHỌN CÁCH GỬI', '', `Username: ${username}`, '',
+          '1. Gửi Account ID rồi Token (hai tin nhắn)',
+          '2. Gửi khóa dạng raw (một tin nhắn)', '',
+          '0. Quay lại'].join('\n');
+        return this.#set(userId, 'mgmt_ai_attach_form', { username }, t);
+      }
+      case 'mgmt_ai_attach_form': {
+        if (n === '0') return this.#ai(userId, username);
+        if (n === '1') {
+          return this.#set(userId, 'mgmt_ai_attach_account', { username },
+            ['GẮN KHÓA AI — ACCOUNT ID', '', `Username: ${username}`, '',
+              'Gửi Account ID (32 ký tự gồm chữ a–f và số).', '',
+              'Gõ hủy để dừng.'].join('\n'));
+        }
+        if (n === '2') {
+          return this.#set(userId, 'mgmt_ai_attach_raw', { username },
+            ['GẮN KHÓA AI — KHÓA RAW', '', `Username: ${username}`, '',
+              'Gửi khóa dạng raw trong một tin nhắn, không kèm chữ khác.', '',
+              'Gõ hủy để dừng.'].join('\n'));
+        }
+        return this.#invalid(s);
+      }
+      case 'mgmt_ai_attach_account': {
+        const v = validateAiAccountId(text);
+        if (!v.ok) return [v.error, s.lastPrompt];
+        return this.#set(userId, 'mgmt_ai_attach_token', { username, accountId: v.value },
+          ['GẮN KHÓA AI — TOKEN', '', `Username: ${username}`,
+            `Account ID: ••••${v.value.slice(-4)}`, '',
+            'Gửi Token trong một tin nhắn, không kèm chữ khác.', '',
+            'Gõ hủy để dừng.'].join('\n'));
+      }
+      case 'mgmt_ai_attach_token': case 'mgmt_ai_attach_raw': {
+        const v = s.step === 'mgmt_ai_attach_token' ? validateAiToken(text) : validateAiRawKey(text);
+        if (!v.ok) return [v.error, s.lastPrompt];
+        const input = s.step === 'mgmt_ai_attach_token'
+          ? { account_id: s.data.accountId, token: v.value } : { raw: v.value };
+        const t = ['XÁC NHẬN GẮN KHÓA AI', '', `Username: ${username}`,
+          `Khóa sẽ gắn: ${maskAiKeyLabel(input)}`, '',
+          'Khóa cũ (nếu có) sẽ được thay bằng khóa này.',
+          'Bot không hiển thị lại khóa. Sau khi gắn xong, bạn nên xóa các tin nhắn chứa khóa.', '',
+          '1. Xác nhận gắn khóa', '0. Hủy gắn khóa'].join('\n');
+        // Key held in in-memory session only until confirm/cancel/expiry.
+        return this.#set(userId, 'mgmt_ai_attach_confirm', { username, aiInput: input }, t);
+      }
+      case 'mgmt_ai_attach_confirm': {
+        if (n === '0') return this.#ai(userId, username, 'Đã hủy gắn khóa AI. Chưa có thay đổi nào được lưu.');
+        if (n !== '1') return this.#invalid(s);
+        const g = await this.#guard(userId, username, { write: true });
+        if (g.error) return this.#ai(userId, username, g.error);
+        try {
+          const r = await this.backend.saveAiKey({ zaloUserId: userId, username, ...s.data.aiInput });
+          this.#log('ai.save', username); // action only, never key material
+          const after = await this.backend.getAiStatus({ zaloUserId: userId, username }).catch(() => null);
+          const configured = after ? after.configured : r.configured;
+          return this.#ai(userId, username, configured
+            ? `Đã gắn khóa AI cho username ${username}. Bạn xóa các tin nhắn chứa khóa trong cuộc trò chuyện này nhé.`
+            : 'Thay đổi đang được kiểm tra. Chưa thể xác nhận đã gắn khóa; bạn mở lại mục AI sau ít phút, chưa cần gửi lại khóa.');
+        } catch (e) { return this.#ai(userId, username, this.#errorText(e, username)); }
       }
       case 'mgmt_ai_delete_confirm': {
         if (n === '0') return this.#ai(userId, username);

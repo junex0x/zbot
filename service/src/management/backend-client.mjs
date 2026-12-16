@@ -30,7 +30,11 @@
 //   getPreferences -> { preferences: {...} }
 //   savePreferences({fields}) -> { preferences }  // ONLY requested fields
 //   getAiStatus -> { configured, shared }  // NO per-user usage numbers exist
-//   deleteAiKey() -> { ok:true }           // attaching a key is web-only
+//   saveAiKey({account_id, token} | {raw}) -> { ok:true, configured }
+//     // key material goes to the backend only; never log/echo/store it
+//   testAiKey() -> { valid: true|false|null }  // verdict only, no key data
+//   deleteAiKey() -> { ok:true }
+//   clearFrames() -> { ok:true }           // delete all frames
 //   getGoldDate -> { date }                saveGoldDate({date}) / resetGoldDate()
 //   getDns -> { dnsUrl }                   rotateDns() -> { dnsUrl }
 //   getMusic -> { fx_enabled, audio_mode, preset }        // Tier C
@@ -255,6 +259,13 @@ export class MockManagementBackend {
     return { ok: true };
   }
 
+  async clearFrames({ zaloUserId, username }) {
+    this.#record('clearFrames', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    this.frames.set(username, []);
+    return { ok: true };
+  }
+
   async getPreferences({ zaloUserId, username }) {
     this.#record('getPreferences', { zaloUserId, username });
     this.#guard(zaloUserId, username);
@@ -281,6 +292,25 @@ export class MockManagementBackend {
     const ai = this.ai.get(username) ?? { configured: false, shared: true };
     // Deliberately no used/limit: per-user usage is not available.
     return { configured: Boolean(ai.configured), shared: ai.shared !== false };
+  }
+  async saveAiKey({ zaloUserId, username, account_id, token, raw }) {
+    // Record shape only: key material must never land in calls/logs.
+    this.#record('saveAiKey', { zaloUserId, username,
+      form: raw !== undefined ? 'raw' : 'account_id+token' });
+    this.#guard(zaloUserId, username, { write: true });
+    const okForm = raw !== undefined
+      ? (typeof raw === 'string' && raw.length >= 1 && raw.length <= 4200)
+      : (/^[a-fA-F0-9]{32}$/.test(account_id ?? '') &&
+         typeof token === 'string' && token.length >= 1 && token.length <= 4096);
+    if (!okForm) throw err('INVALID_INPUT', 'Khóa AI chưa đúng định dạng.');
+    this.ai.set(username, { configured: true, shared: false });
+    return { ok: true, configured: true };
+  }
+  async testAiKey({ zaloUserId, username }) {
+    this.#record('testAiKey', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    const ai = this.ai.get(username);
+    return { valid: ai?.configured ? true : false };
   }
   async deleteAiKey({ zaloUserId, username }) {
     this.#record('deleteAiKey', { zaloUserId, username });
@@ -382,9 +412,10 @@ export class MockManagementBackend {
 export const MANAGEMENT_METHODS = [
   'checkPermission', 'getAccount', 'listNotes', 'createNote', 'updateNote',
   'deleteNote', 'clearNotes', 'setNotesEffect', 'setPinned', 'deletePinned',
-  'setPinnedEffect', 'listFrames', 'uploadFrame',
+  'setPinnedEffect', 'listFrames', 'uploadFrame', 'clearFrames',
   'uploadFramePreview', 'updateFrame', 'deleteFrame', 'getPreferences',
-  'savePreferences', 'resetPreferences', 'getAiStatus', 'deleteAiKey',
+  'savePreferences', 'resetPreferences', 'getAiStatus', 'saveAiKey',
+  'testAiKey', 'deleteAiKey',
   'getGoldDate', 'saveGoldDate', 'resetGoldDate', 'getDns', 'rotateDns',
   'getMusic', 'saveMusic', 'uploadMusicDisc', 'uploadMusicAudio',
   'resetMusicDisc', 'resetMusicAudio', 'getBonusApps', 'setBonusApp',
@@ -392,8 +423,9 @@ export const MANAGEMENT_METHODS = [
 const MANAGEMENT_WRITES = new Set([
   'createNote', 'updateNote', 'deleteNote', 'clearNotes', 'setNotesEffect',
   'setPinned', 'deletePinned', 'setPinnedEffect',
-  'uploadFrame', 'uploadFramePreview', 'updateFrame', 'deleteFrame',
-  'savePreferences', 'resetPreferences', 'deleteAiKey', 'saveGoldDate',
+  'uploadFrame', 'uploadFramePreview', 'updateFrame', 'deleteFrame', 'clearFrames',
+  'savePreferences', 'resetPreferences', 'saveAiKey', 'testAiKey',
+  'deleteAiKey', 'saveGoldDate',
   'resetGoldDate', 'rotateDns', 'saveMusic', 'uploadMusicDisc',
   'uploadMusicAudio', 'resetMusicDisc', 'resetMusicAudio', 'setBonusApp',
 ]);

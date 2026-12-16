@@ -256,23 +256,83 @@ test('widget: date input validation and tet toggle', async () => {
   assert.deepEqual(backend.callsFor('savePreferences')[1].payload.fields, { tet_countdown: true });
 });
 
-test('ai: no personal usage numbers, no key in chat, delete with confirm', async () => {
-  const { backend, say, toMenu } = setup({ backendOpts: { ai: { [NAME]: { configured: true, shared: true } } } });
+test('ai: no personal usage numbers, attach/test/delete in chat with masking', async () => {
+  const { backend, say, toMenu, logs } = setup({ backendOpts: { ai: { [NAME]: { configured: true, shared: true } } } });
   await toMenu();
   let r = join(await say('8'));
   assert.match(r, /Đã gắn khóa/);
   assert.match(r, /không phải số lượt dùng riêng của username này/);
   assert.doesNotMatch(r, /\d+\s*\/\s*300|lượt còn|lượt đã dùng: \d/);
-  assert.match(r, /Không gửi Account ID, Token hoặc khóa bí mật qua Zalo/);
-  r = join(await say('1')); // how to attach on website
+  assert.match(r, /1\. Gắn hoặc đổi khóa AI trong bot/);
+  r = join(await say('2')); // test attached key: verdict only
+  assert.match(r, /đang hoạt động tốt/);
+  assert.equal(backend.callsFor('testAiKey').length, 1);
+  r = join(await say('3')); // how to attach on website
   assert.match(r, /Mở trang quản lý: https:\/\/hinalkg12\.vercel\.app/);
   assert.match(r, /Hướng dẫn cấu hình AI/);
-  r = join(await say('2')); // delete -> confirm
+  r = join(await say('4')); // delete -> confirm
   assert.match(r, /XÓA KHÓA AI/);
   assert.equal(backend.callsFor('deleteAiKey').length, 0);
   r = join(await say('1'));
   assert.match(r, /Đã xóa khóa AI/);
   assert.match(r, /Chưa gắn khóa/);
+
+  // Attach with account_id + token: warning first, masked confirm, no echo.
+  const fakeAccountId = '0123456789abcdef0123456789abcdef';
+  const fakeToken = 'FAKE-TOKEN-FOR-TEST-ONLY-0001';
+  r = join(await say('1'));
+  assert.match(r, /nằm trong lịch sử cuộc trò chuyện Zalo/);
+  assert.match(r, /xóa tin nhắn chứa khóa/);
+  r = join(await say('1'));
+  assert.match(r, /CHỌN CÁCH GỬI/);
+  r = join(await say('1'));
+  assert.match(r, /ACCOUNT ID/);
+  r = join(await say('khong-dung-dinh-dang'));
+  assert.match(r, /32 ký tự/);
+  assert.equal(backend.callsFor('saveAiKey').length, 0);
+  r = join(await say(fakeAccountId));
+  assert.match(r, /••••cdef/);
+  assert.ok(!r.includes(fakeAccountId));
+  r = join(await say('token co khoang trang'));
+  assert.match(r, /Token chưa đúng định dạng/);
+  assert.equal(backend.callsFor('saveAiKey').length, 0);
+  r = join(await say(fakeToken));
+  assert.match(r, /XÁC NHẬN GẮN KHÓA AI/);
+  assert.match(r, /••••cdef/);
+  assert.ok(!r.includes(fakeToken) && !r.includes(fakeAccountId));
+  assert.equal(backend.callsFor('saveAiKey').length, 0);
+  r = join(await say('1'));
+  assert.match(r, /Đã gắn khóa AI/);
+  assert.match(r, /Đã gắn khóa/);
+  assert.ok(!r.includes(fakeToken) && !r.includes(fakeAccountId));
+  assert.equal(backend.callsFor('saveAiKey').length, 1);
+  assert.deepEqual(backend.callsFor('saveAiKey')[0].payload.form, 'account_id+token');
+  assert.ok(!JSON.stringify(backend.calls).includes(fakeToken));
+  assert.ok(!logs.join(' ').includes(fakeToken) && !logs.join(' ').includes(fakeAccountId));
+});
+
+test('frames: clear all with count, confirm, read-back empty', async () => {
+  const frames = [
+    { id: 'f1', name: 'Khung A', shots: 1, hasPreview: false },
+    { id: 'f2', name: 'Khung B', shots: 2, hasPreview: true },
+  ];
+  const { backend, say, toMenu } = setup({ backendOpts: { frames: { [NAME]: frames } } });
+  await toMenu();
+  let r = join(await say('3'));
+  assert.match(r, /4\. Xóa tất cả khung/);
+  r = join(await say('4'));
+  assert.match(r, /XÓA TẤT CẢ KHUNG ẢNH/);
+  assert.match(r, /Số khung sẽ xóa: 2/);
+  assert.match(r, /không có chức năng khôi phục/);
+  assert.equal(backend.callsFor('clearFrames').length, 0);
+  r = join(await say('0')); // keep
+  assert.match(r, /Khung A/);
+  assert.equal(backend.callsFor('clearFrames').length, 0);
+  r = join(await say('4'));
+  r = join(await say('1'));
+  assert.match(r, /Đã xóa tất cả khung ảnh/);
+  assert.match(r, /Bạn chưa thêm khung nào/);
+  assert.equal(backend.callsFor('clearFrames').length, 1);
 });
 
 test('gold date: view/change/reset with validation', async () => {
@@ -363,8 +423,9 @@ test('unsupported list explained, never faked', async () => {
   await toMenu();
   const r = join(await say('13'));
   assert.match(r, /TÍNH NĂNG KHÁC VÀ HỖ TRỢ/);
-  assert.match(r, /khóa AI/);
+  assert.doesNotMatch(r, /khóa AI: thực hiện trên website/);
   assert.doesNotMatch(r, /Reaction tùy chỉnh/);
+  assert.match(r, /thu hồi hẳn link DNS/);
   assert.match(r, /Số ngày Streak/);
   assert.match(r, /Lượt dùng AI riêng/);
   assert.match(r, /Android/);

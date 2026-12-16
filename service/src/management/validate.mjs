@@ -279,3 +279,33 @@ export function validateMusicFile(bytes, kind) {
   if (text(0, 4) === 'RIFF' && text(8, 12) === 'WAVE') return { ok: true, format: 'WAV' };
   return { ok: false, error: 'Âm thanh đĩa nhạc cần là MP3, M4A, AAC, OGG hoặc WAV. Bạn chọn đúng tệp rồi gửi lại nhé.' };
 }
+
+// AI key attach in chat (owner approved 2026-12-16). Mirrors the web
+// aiSchema: account_id 32 hex + token (1–4096), or raw (1–4200). Error
+// messages never echo the submitted value.
+export function validateAiAccountId(raw) {
+  const value = String(raw ?? '').trim();
+  if (!/^[a-fA-F0-9]{32}$/.test(value)) {
+    return { ok: false, error: 'Account ID chưa đúng định dạng: cần đúng 32 ký tự gồm chữ a–f và số. Bạn kiểm tra và gửi lại nhé.' };
+  }
+  return { ok: true, value };
+}
+export function validateAiToken(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value || value.length > 4096 || /\s/.test(value)) {
+    return { ok: false, error: 'Token chưa đúng định dạng: gửi đúng một dòng token, không kèm khoảng trắng hay chữ khác. Bạn gửi lại nhé.' };
+  }
+  return { ok: true, value };
+}
+export function validateAiRawKey(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value || value.length > 4200) {
+    return { ok: false, error: 'Khóa dạng raw chưa đúng định dạng: gửi đúng một tin chứa khóa, không kèm chữ khác. Bạn gửi lại nhé.' };
+  }
+  return { ok: true, value };
+}
+/** Masked label for confirmations: at most last 4 of account id, never token. */
+export function maskAiKeyLabel(input) {
+  if (input?.account_id) return `Account ID ••••${String(input.account_id).slice(-4)}`;
+  return 'Khóa dạng raw (đã ẩn)';
+}

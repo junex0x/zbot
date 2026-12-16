@@ -54,12 +54,12 @@ chạy cả test core + management + HTTP/adapter/wiring.
 | Chọn username đã liên kết → website / trong bot / hướng dẫn Gold | — | Đã tích hợp; luôn hiện username đang quản lý |
 | Thông tin tài khoản (gói, trạng thái, kích hoạt/hạn Gold giờ VN, hạn web, đếm ghi chú/khung, quyền) | `account.get` | Đã tích hợp |
 | Ghi chú: xem/thêm/sửa/xóa (xác nhận)/ghim/bỏ ghim; tối đa 20, 46 ký tự (đếm UTF-16 thận trọng, báo rõ emoji/dấu có thể tính hơn 1) | `notes.*`, `pinned.*` | Đã tích hợp, gồm đổi màu nền 23 theme contract + ngẫu nhiên (ghi chú và ghim), hiệu ứng tuyết `notes.effect`/`pinned.effect`, xóa tất cả `notes.clear` (xác nhận, giữ ghim), đều đọc lại xác nhận |
-| Khung Photobooth: xem/thêm/đổi tên/xóa (xác nhận)/ảnh xem trước riêng | `frames.*` | Đã tích hợp. Chỉ JSON base64; kiểm tra PNG đúng 1080×1080, alpha thật (palette bị từ chối), body ~8,5 KB; sai là báo đúng chỗ cần sửa, không tự thu nhỏ/mangle. Hạn mức thật từ contract presets qua backend `quota` (10/loại, tổng 40 theo contract hiện tại): bot hiện đã dùng/còn lại theo loại; thiếu quota thì nói rõ hạn mức do hệ thống quy định. Mâu thuẫn tài liệu 16 vs 40 vẫn chưa chốt với provider |
+| Khung Photobooth: xem/thêm/đổi tên/xóa (xác nhận)/xóa tất cả `frames.clear` (xác nhận số lượng, đọc lại trống)/ảnh xem trước riêng | `frames.*` | Đã tích hợp. Chỉ JSON base64; kiểm tra PNG đúng 1080×1080, alpha thật (palette bị từ chối), body ~8,5 KB; sai là báo đúng chỗ cần sửa, không tự thu nhỏ/mangle. Hạn mức thật từ contract presets qua backend `quota` (10/loại, tổng 40 theo contract hiện tại): bot hiện đã dùng/còn lại theo loại; thiếu quota thì nói rõ hạn mức do hệ thống quy định. Mâu thuẫn tài liệu 16 vs 40 vẫn chưa chốt với provider |
 | Widget: mode/theme/sinh nhật/ngày yêu/sự kiện riêng/Tết/kiểu đếm; đặt lại tất cả (xác nhận, cảnh báo xóa cả Reaction/Streak) | `preferences.get/save/reset` | Đã tích hợp; đọc hiện tại trước, chỉ gửi trường được chọn, đọc lại xác nhận |
 | Reaction preset | `preferences.save {reaction_preset}` | Đã tích hợp preset có tên + emoji tùy chỉnh 4–6 (kiểm tra grapheme như web) ngay trong bot |
 | Streak | `preferences.save {streak_style}` | Chỉ kiểu hiển thị; nói rõ không đọc/ghi được số ngày streak |
 | Ngày tham gia Gold: xem/đổi/xóa, mẫu ngày/tháng/năm, năm 1970–2100 | `gold.get/save/reset` | Đã tích hợp; phân biệt với hạn gói |
-| AI: trạng thái, xóa khóa (xác nhận) | `ai.get`, `ai.delete` | Đã tích hợp. Gắn/đổi khóa chỉ trên website đã đăng nhập (link không chứa bí mật), không nhận khóa qua chat; không báo lượt dùng cá nhân (chỉ hạn mức chung theo khóa) |
+| AI: trạng thái, gắn/đổi khóa trong bot, kiểm tra khóa, xóa khóa (xác nhận) | `ai.get`, `ai.save`, `ai.test`, `ai.delete` | Đã tích hợp (chủ duyệt mở 16/12/2026). Trước khi gửi khóa bot cảnh báo khóa nằm trong lịch sử chat Zalo, chỉ gửi trong chat riêng, xóa tin chứa khóa sau khi gắn; kiểm tra định dạng account_id 32 hex + token hoặc raw trước khi gọi backend; màn xác nhận che khóa (tối đa 4 ký tự cuối account_id, không hiện token); khóa chỉ giữ trong phiên bộ nhớ tới khi xác nhận/hủy/hết hạn, không ghi log/store/audit/thông báo, không hiển thị lại; đọc lại trạng thái sau khi gắn; kiểm tra khóa chỉ báo đạt/chưa đạt. Không báo lượt dùng cá nhân (chỉ hạn mức chung theo khóa) |
 | DNS: xem link, đổi link (xác nhận) | `dns.get`, `dns.rotate` | Đã tích hợp; chỉ chủ đã xác minh trong chat riêng, không ghi log link; cảnh báo thật lòng rotate chưa xác minh vô hiệu hồ sơ đã cài. Xóa/thu hồi hẳn: nhà cung cấp không có, giải thích rõ |
 | Đĩa nhạc: hiệu ứng/chế độ âm thanh/bản nhạc có sẵn | Ngoài contract (Tier C, chỉ có code) | Chỉnh cài đặt + đọc lại xác nhận; tải ảnh đĩa (JPG/PNG/WEBP/GIF) và âm thanh (MP3/M4A/AAC/OGG/WAV) qua đính kèm chat, trần 4 MB như web, kiểm tra magic bytes + xác nhận trước khi gửi; xóa ảnh/âm thanh đang dùng có xác nhận. Ghi rõ giới hạn provider (tài liệu phụ ghi 8 MB) và hiển thị trong Locket chưa xác minh — chỉ báo hệ thống đã nhận, từ chối thì báo đúng, mơ hồ là Cần kiểm tra |
 | Ứng dụng tặng kèm (YouTube/Spotify/SoundCloud/Wink/Duolingo) | Ngoài contract (Tier C) | Xem/bật/tắt (xác nhận) + đọc lại, ghi rõ chưa xác minh; trạng thái không rõ hiện "Chưa có số liệu" |
@@ -77,7 +77,8 @@ chạy cả test core + management + HTTP/adapter/wiring.
   preferences/nhạc/ứng dụng/ngày Gold); timeout/mơ hồ → "Cần kiểm tra",
   không tự gửi lại.
 - Không bí mật trong log/phản hồi kỹ thuật; link DNS không vào log; khóa AI
-  không bao giờ hỏi qua chat; lỗi provider không lộ mã thô.
+  chỉ hỏi qua chat sau cảnh báo + xác nhận che khóa (chủ duyệt 16/12/2026),
+  không ghi log/store/audit, không hiển thị lại; lỗi provider không lộ mã thô.
 - File tải lên: chỉ URL đính kèm từ adapter, https + allowlist host + chặn
   IP riêng, trần 8 MB khi tải, kiểm tra magic bytes, không thực thi, byte
   chỉ giữ trong phiên bộ nhớ rồi xóa; không tải URL khách tự gõ.
