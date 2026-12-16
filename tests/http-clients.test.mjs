@@ -111,9 +111,11 @@ test('HttpManagementBackend: POST management {method,params}, ghi mơ hồ -> AM
     return jsonRes({ ok: true, data: { method: body.method, params: body.params } });
   });
   const mgmt = new HttpManagementBackend({ baseUrl: 'https://customer.example', token: TOKEN, fetchImpl });
-  const account = await mgmt.getAccount({ zaloUserId: 'u1', username: 'a.b' });
-  assert.equal(account.method, 'getAccount');
-  assert.ok(fetchImpl.calls[0].url.endsWith('/api/bot/management'));
+  // getAccount is the separate 'account' action, NOT a management method:
+  // the customer management allowlist has no getAccount/checkPermission.
+  await mgmt.getAccount({ zaloUserId: 'u1', username: 'a.b' });
+  assert.ok(fetchImpl.calls[0].url.endsWith('/api/bot/account'));
+  assert.deepEqual(JSON.parse(fetchImpl.calls[0].init.body), { zaloUserId: 'u1', username: 'a.b' });
   await assert.rejects(
     mgmt.createNote({ zaloUserId: 'u1', username: 'a.b', text: 'hi' }),
     (err) => err instanceof ManagementBackendError && err.code === 'AMBIGUOUS');
@@ -153,4 +155,33 @@ test('HttpQueueClient: endpoint admin Worker, Bearer, bóc envelope', async () =
 test('baseUrl không https bị từ chối', () => {
   assert.throws(() => new BotHttpClient({ baseUrl: 'http://evil.example', token: TOKEN }));
   assert.throws(() => new HttpBackendClient({ baseUrl: 'https://customer.example', token: '' }));
+});
+
+test('HttpManagementBackend: overview/access-code là POST action riêng đúng hợp đồng', async () => {
+  const fetchImpl = fakeFetch(async (url) => {
+    if (url.endsWith('/api/bot/overview')) {
+      return jsonRes({ ok: true, data: { accounts: [{ username: 'a.b', plan: 'trial', active: true, expiresAt: '2026-12-17T01:00:00Z', accessExpiresAt: null }] } });
+    }
+    if (url.endsWith('/api/bot/access-code')) {
+      return jsonRes({ ok: true, data: { accessCode: null, unavailable: true } });
+    }
+    return jsonRes({ ok: false, error: { code: 'NOT_FOUND', message: 'Không thấy' } }, 404);
+  });
+  const mgmt = new HttpManagementBackend({ baseUrl: 'https://customer.example', token: TOKEN, fetchImpl });
+  const overview = await mgmt.getOverview({ zaloUserId: 'u1' });
+  assert.equal(overview.accounts[0].username, 'a.b');
+  assert.deepEqual(JSON.parse(fetchImpl.calls[0].init.body), { zaloUserId: 'u1' });
+  const code = await mgmt.getAccessCode({ zaloUserId: 'u1', username: 'a.b' });
+  assert.deepEqual(code, { accessCode: null, unavailable: true });
+  assert.deepEqual(JSON.parse(fetchImpl.calls[1].init.body), { zaloUserId: 'u1', username: 'a.b' });
+  assert.ok(fetchImpl.calls[1].url.endsWith('/api/bot/access-code'));
+  // Lỗi đọc là UNAVAILABLE/FORBIDDEN ánh xạ như cũ, không mơ hồ ghi
+  const failing = new HttpManagementBackend({
+    baseUrl: 'https://customer.example', token: TOKEN,
+    fetchImpl: async () => { throw new Error('down'); },
+  });
+  await assert.rejects(failing.getAccessCode({ zaloUserId: 'u1', username: 'a.b' }),
+    (err) => err instanceof ManagementBackendError && err.code === 'UNAVAILABLE');
+  await assert.rejects(failing.getOverview({ zaloUserId: 'u1' }),
+    (err) => err.code === 'UNAVAILABLE');
 });

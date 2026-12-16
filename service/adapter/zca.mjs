@@ -69,7 +69,11 @@ export function normalizeZcaMessage(message, ThreadType = { User: 0, Group: 1 })
     text: typeof content === 'string' ? content : '',
     isGroup: false,
     isOwn: false,
-    at: data.ts ? new Date(Number(data.ts)).toISOString() : new Date().toISOString(),
+    at: (() => {
+      const ts = Number(data.ts);
+      const d = Number.isFinite(ts) && ts > 0 ? new Date(ts) : new Date();
+      return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+    })(),
     ...(attachment ? { attachment } : {}),
   };
 }
@@ -97,6 +101,7 @@ export class ZcaJsAdapter {
     this.lock = null;
     this.seenEventIds = new Set();
     this.reconnectAttempts = 0;
+    this.reconnectPending = false;
     this.stopped = true;
     this.generation = 0; // invalidates stale reconnect/login completions
     this.loginPromise = null;
@@ -152,6 +157,7 @@ export class ZcaJsAdapter {
     writeFileSync(tmp, JSON.stringify({
       cookie: credentials.cookie, imei: credentials.imei, userAgent: credentials.userAgent,
     }), { mode: 0o600 });
+    try { chmodSync(tmp, 0o600); } catch { /* mode only applies on create */ }
     renameSync(tmp, this.sessionPath); // atomic on same filesystem
     try { chmodSync(this.sessionPath, 0o600); } catch { /* best effort */ }
     return true;
@@ -174,6 +180,11 @@ export class ZcaJsAdapter {
   }
 
   #attach(api) {
+    // Stop the previous listener first: reconnect must not leave two
+    // listeners delivering duplicates / racing reconnect schedules.
+    if (this.api && this.api !== api) {
+      try { this.api.listener?.stop?.(); } catch { /* already stopped */ }
+    }
     this.api = api;
     const listener = api.listener;
     listener.on('message', (message) => {
@@ -210,7 +221,8 @@ export class ZcaJsAdapter {
   /** Reconnect supervisor: exponential backoff with cap, bounded attempts,
    * then needs-relogin (admin rescans QR) instead of looping forever. */
   #scheduleReconnect() {
-    if (this.stopped || this.state === 'needs-relogin') return;
+    if (this.stopped || this.state === 'needs-relogin' || this.reconnectPending) return;
+    this.reconnectPending = true;
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       this.setState('needs-relogin');
       this.logger?.warn('Mất kết nối Zalo quá số lần thử lại, cần đăng nhập QR lại');
@@ -221,10 +233,11 @@ export class ZcaJsAdapter {
     this.reconnectAttempts += 1;
     const generation = this.generation;
     this.sleepFn(backoffDelayMs(attempt)).then(async () => {
+      this.reconnectPending = false;
       if (this.stopped || generation !== this.generation) return;
       const ok = await this.#loginWithSession().catch(() => false);
       if (!ok && !this.stopped && generation === this.generation) this.#scheduleReconnect();
-    }).catch(() => {});
+    }).catch(() => { this.reconnectPending = false; });
   }
 
   async #loginWithSession() {
@@ -277,6 +290,7 @@ export class ZcaJsAdapter {
     let resolveQr;
     const qrReady = new Promise((resolve) => { resolveQr = resolve; });
     let qrPayload = null;
+    let qrDelivery = null; // Promise<boolean> for the first QR delivery
     const callback = (event) => {
       // LoginQRCallbackEventType: 0 generated, 1 expired, 2 scanned,
       // 3 declined, 4 got login info.
@@ -287,7 +301,12 @@ export class ZcaJsAdapter {
           ? `data:image/png;base64,${rawQr}` : rawQr;
         event.actions?.saveToFile?.(this.qrPath)?.catch?.(() => {});
         if (qrPayload && deliver) {
-          Promise.resolve(deliver({ qrPayload, qrPath: this.qrPath })).catch(() => {});
+          // Track delivery: if pushing the QR to the admin channel fails,
+          // qrDelivered must be false so the poller retries the push
+          // instead of acking a command whose QR nobody can see.
+          const delivery = Promise.resolve(deliver({ qrPayload, qrPath: this.qrPath }))
+            .then(() => true, () => false);
+          if (!qrDelivery) qrDelivery = delivery;
         }
         resolveQr(qrPayload);
       } else if (event?.type === 1) {
@@ -315,7 +334,7 @@ export class ZcaJsAdapter {
         if (!this.stopped && generation === this.generation) {
           this.setState('needs-relogin');
           this.logger?.warn('Đăng nhập QR chưa thành công, cần yêu cầu QR lại',
-            { error: String(err?.message ?? err).slice(0, 300) });
+            { error: String(err?.code ?? err?.name ?? 'unknown').slice(0, 80) });
         }
         resolveQr(null);
         return false;
@@ -324,9 +343,12 @@ export class ZcaJsAdapter {
     const payload = await Promise.race([
       qrReady,
       this.loginPromise.then(() => qrPayload),
+      // Never hang the poll loop forever waiting for a QR that never comes.
+      this.sleepFn(60 * 1000).then(() => null),
     ]);
     if (!payload) throw new Error('Chưa tạo được QR đăng nhập Zalo');
-    return { qrPayload: payload, qrPath: this.qrPath, qrDelivered: Boolean(deliver) };
+    const qrDelivered = deliver ? await (qrDelivery ?? Promise.resolve(false)) : false;
+    return { qrPayload: payload, qrPath: this.qrPath, qrDelivered };
   }
 
   async sendText(zaloUserId, text) {

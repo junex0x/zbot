@@ -1,15 +1,16 @@
 # Vận hành: biến môi trường, hàng đợi, thông báo, bảo trì, khôi phục
 
-## Biến môi trường (xem `.env.example`)
+## Biến môi trường
 
 | Biến | Ý nghĩa |
 |---|---|
 | `BOT_MODE` | `mock` (mặc định, không Zalo thật) hoặc `zca` (khi đã nối zca-js) |
 | `BOT_DATA_DIR` | Thư mục trạng thái local trên điện thoại (ngoài Git) |
 | `ZALO_SESSION_DIR` | Thư mục phiên Zalo + khóa listener (ngoài Git) |
-| `QUEUE_API_URL` / `QUEUE_API_TOKEN` | Hàng đợi lệnh/sự kiện phía server; bot chỉ gọi ra ngoài bằng token phạm vi hẹp, thu hồi được |
-| `BACKEND_API_URL` / `BACKEND_API_TOKEN` | API backend Locket Studio phía server (TODO-verify contract) |
-| `EVENT_INTAKE_HMAC_SECRET` | Bí mật ký sự kiện ở endpoint phía server (không nghe trên điện thoại) |
+| `BOT_BACKEND_URL` | Gốc API bot phía web khách (bot tự thêm `/api/bot/{action}`) |
+| `BOT_ADMIN_URL` | Gốc admin Worker (hàng đợi lệnh/thông báo) |
+| `ZALO_BOT_TOKEN` | Token phạm vi hẹp dùng cho cả hai kênh; chỉ ở điện thoại, không ghi log |
+| `CUSTOMER_SITE_URL` / `ADMIN_CONTACT_URL` / `NOTIFICATION_RECIPIENT_ID` / `ATTACHMENT_HOSTS` / `SESSION_TTL_MS` | Ghi đè cấu hình khởi đầu (cấu hình chính qua `config_sync`, lưu bền và nạp lại sau restart) |
 | `POLL_INTERVAL_MS` / `HEARTBEAT_INTERVAL_MS` | Chu kỳ poll / heartbeat |
 
 Không đặt trên điện thoại: master key provider, Supabase service role, khóa vault.
@@ -40,7 +41,7 @@ Không đặt trên điện thoại: master key provider, Supabase service role,
   minh, kích hoạt thành công/thất bại, yêu cầu hỗ trợ, mất kết nối.
 - Nội dung: mã đơn, nguồn, username, gói, số tiền, trạng thái, thời gian,
   link admin nếu cấu hình. Không bao giờ chứa mã truy cập/DNS/token/QR.
-- Hàng đợi retry tối đa 5 lần; lỗi gửi không ảnh hưởng đơn hàng.
+- Hàng đợi retry tối đa 5 lần với backoff (30 giây nhân đôi, trần 15 phút); lỗi gửi không ảnh hưởng đơn hàng.
 
 ## Cấu hình bot (admin sửa, đồng bộ qua hàng đợi)
 

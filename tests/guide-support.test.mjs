@@ -36,7 +36,7 @@ test('chỉ iOS: vào thẳng hướng dẫn iPhone; đã cài xong là ghi nh�
 test('cá nhân hóa website: URL không chứa bí mật; cá nhân hóa trong bot theo nhóm bật/tắt', async () => {
   const bot = makeBot({ config: { guide: GUIDE, personalizationGroups: { streak: false } } });
   await bot.activate('u1', 'rosa.locket');
-  const web = join(await bot.say('u1', '2'));
+  const web = join(await bot.say('u1', '4')); // cá nhân hóa website sau kích hoạt
   assert.ok(web.includes('https://hinalkg12.vercel.app'));
   assert.ok(!/[?&](code|token|access)/i.test(web));
   assert.ok(web.includes('mã truy cập'));
@@ -59,7 +59,7 @@ test('cá nhân hóa website: URL không chứa bí mật; cá nhân hóa trong 
 test('hỗ trợ gắn username/đơn và xếp thông báo; admin tiếp quản thì bot im, trả lại thì chạy', async () => {
   const bot = makeBot();
   await bot.activate('u1', 'sam.locket');
-  await bot.say('u1', '4'); // hỗ trợ từ màn hình sau kích hoạt? đang ở post_activation -> 4
+  await bot.say('u1', '6'); // hỗ trợ từ màn hình sau kích hoạt (post_activation -> 6)
   const prompt = join(await bot.say('u1', 'menu'));
   assert.ok(prompt.includes('Dùng thử Gold 24 giờ'));
   await bot.say('u1', '6');

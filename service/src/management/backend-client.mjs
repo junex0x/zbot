@@ -60,7 +60,9 @@
 import { BotHttpClient, BotHttpError } from '../../http/bot-client.mjs';
 
 export class ManagementBackendError extends Error {
-  constructor(code, message) { super(message ?? code); this.code = code; }
+  constructor(code, message, status = null) {
+    super(message ?? code); this.code = code; this.status = status;
+  }
 }
 
 const err = (code, msg) => new ManagementBackendError(code, msg);
@@ -451,8 +453,13 @@ export class MockManagementBackend {
   }
 }
 
+// Methods dispatched through POST 'management' {method, params}. The
+// customer allowlist (METHOD_ALIASES/MANAGEMENT_OPS in zalo-bot-api.ts)
+// has NO checkPermission/getAccount entry: those are the separate
+// 'check-permission'/'account' actions below. Routing them through
+// 'management' returns UNSUPPORTED for every verified username.
 export const MANAGEMENT_METHODS = [
-  'checkPermission', 'getAccount', 'listNotes', 'createNote', 'updateNote',
+  'listNotes', 'createNote', 'updateNote',
   'deleteNote', 'clearNotes', 'setNotesEffect', 'setPinned', 'deletePinned',
   'setPinnedEffect', 'listFrames', 'uploadFrame', 'clearFrames',
   'uploadFramePreview', 'updateFrame', 'deleteFrame', 'getPreferences',
@@ -488,6 +495,24 @@ export class HttpManagementBackend {
     }
     // Customer-web bot actions: direct POST actions, reads only (never
     // ambiguous-write handling, never auto-retried by this client).
+    // Bodies are strict-schema on the customer side: send exactly the
+    // allowed fields, nothing else.
+    this.checkPermission = async ({ zaloUserId, username, action } = {}) => {
+      try {
+        const data = await this.#callAction('check-permission',
+          { zaloUserId, username, ...(action ? { action } : {}) });
+        return {
+          allowed: Boolean(data?.allowed),
+          expired: Boolean(data?.expired),
+          ...(data?.reason ? { reason: data.reason } : {}),
+        };
+      } catch (e) {
+        if (e?.code === 'FORBIDDEN') return { allowed: false, expired: false };
+        throw e;
+      }
+    };
+    this.getAccount = ({ zaloUserId, username } = {}) =>
+      this.#callAction('account', { zaloUserId, username });
     this.getOverview = ({ zaloUserId } = {}) => this.#callAction('overview', { zaloUserId });
     this.getAccessCode = ({ zaloUserId, username } = {}) =>
       this.#callAction('access-code', { zaloUserId, username });
@@ -498,7 +523,7 @@ export class HttpManagementBackend {
       return await this.client.post('management', { method, params },
         { ambiguousOnFailure: MANAGEMENT_WRITES.has(method) });
     } catch (e) {
-      if (e instanceof BotHttpError) throw new ManagementBackendError(e.code, e.message);
+      if (e instanceof BotHttpError) throw new ManagementBackendError(e.code, e.message, e.status);
       throw e;
     }
   }
@@ -507,7 +532,7 @@ export class HttpManagementBackend {
     try {
       return await this.client.post(action, body);
     } catch (e) {
-      if (e instanceof BotHttpError) throw new ManagementBackendError(e.code, e.message);
+      if (e instanceof BotHttpError) throw new ManagementBackendError(e.code, e.message, e.status);
       throw e;
     }
   }

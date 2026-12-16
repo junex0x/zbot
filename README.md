@@ -22,14 +22,16 @@ gh repo clone junex0x/zbot
 cd ~/zbot
 npm install                 # cài zca-js 2.4.0 (ghim đúng version)
 cp .env.example .env        # sửa .env trên điện thoại, không commit
-npm test                    # 77 test mock, không cần mạng/Zalo thật
+npm test                    # 110 test mock, không cần mạng/Zalo thật
 termux-wake-lock
 npm start
 ```
 
 Chi tiết vận hành, tắt tối ưu pin, tự chạy lại sau khởi động, đăng nhập QR:
 `docs/TERMUX.md`. Thiếu env backend/admin thì bot chạy **mock** (không đăng
-nhập Zalo, không gửi tin thật) — an toàn để thử local.
+nhập Zalo, không gửi tin thật) — an toàn để thử local. Riêng
+`BOT_MODE=zca` thiếu env backend/admin/token thì bot **dừng ngay** để
+không trả lời khách thật bằng dữ liệu mock.
 
 ## Biến môi trường (chỉ tên, giá trị thật ở `.env` trên điện thoại)
 

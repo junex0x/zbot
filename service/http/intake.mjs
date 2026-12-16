@@ -26,13 +26,14 @@ export function acceptEvent({ store, secret, headers, body, now = () => Date.now
   const expected = signEvent(secret, timestamp, nonce, body);
   const a = Buffer.from(signature); const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, status: 401, reason: 'bad-signature' };
-  // Anti-replay: each nonce accepted once.
-  if (!store.putIfAbsent('nonces', nonce, { at: new Date(now()).toISOString() })) {
-    return { ok: false, status: 409, reason: 'replay' };
-  }
   let event;
   try { event = JSON.parse(body); } catch { return { ok: false, status: 400, reason: 'bad-json' }; }
   if (!NOTIFICATION_EVENTS.includes(event.type)) return { ok: false, status: 400, reason: 'event-not-allowed' };
+  // Anti-replay: each nonce accepted once. Burn it only after the request
+  // is otherwise valid, so a malformed request cannot DoS a legit retry.
+  if (!store.putIfAbsent('nonces', nonce, { at: new Date(now()).toISOString() })) {
+    return { ok: false, status: 409, reason: 'replay' };
+  }
   enqueue(event.type, event.payload ?? {});
   return { ok: true, status: 202 };
 }

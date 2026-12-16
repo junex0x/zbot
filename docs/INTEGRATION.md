@@ -35,16 +35,24 @@ Body: JSON. Response: { ok:true, data } | { ok:false, error:{ code, message } }
 
 Action: `trial-offer`, `check-username`, `create-trial-order`,
 `order-status`, `verify-access-code`, `check-permission`, `account`,
-`management` (`{method, params}` cho mọi thao tác quản lý), `orders`,
-`support-create`.
+`access-code`, `overview`, `management` (`{method, params}` cho các thao
+tác quản lý trong allowlist của customer — **không** gồm
+`checkPermission`/`getAccount`, hai thao tác đó là action riêng
+`check-permission`/`account`), `orders`, `support-create`
+(`{zaloUserId, username?, orderCode?, message}` strict; `orderCode` chỉ
+nhận dạng `LS…` của đơn web).
 
 Quy tắc lỗi phía bot:
 
 - Mã lỗi đã biết giữ nguyên (`FORBIDDEN`, `EXPIRED`, `QUOTA_FULL`,
   `BODY_TOO_LARGE`, `INVALID_IMAGE`, `INVALID_INPUT`, `NOT_FOUND`,
-  `TIMEOUT`, `AMBIGUOUS`, …); mã lạ → `UNAVAILABLE`, thông điệp chứa dấu
-  hiệu bí mật bị thay bằng câu chung. Backend phải trả thông điệp tiếng
-  Việt an toàn cho khách, không trả mã lỗi thô của provider/bí mật.
+  `TIMEOUT`, `AMBIGUOUS`, `NOT_ELIGIBLE`, `NOT_INSTALLED`, `UNSUPPORTED`,
+  `RATE_LIMIT` → chuẩn hóa `RATE_LIMITED`, và dạng chẩn đoán
+  `UNAVAILABLE_<hậu tố>` của customer); mã lạ → `UNAVAILABLE`, thông điệp
+  chứa dấu hiệu bí mật bị thay bằng câu chung. Backend phải trả thông
+  điệp tiếng Việt an toàn cho khách, không trả mã lỗi thô của
+  provider/bí mật. Ghi gặp envelope 5xx (trừ `NOT_INSTALLED`) →
+  `AMBIGUOUS`; 429 là chắc chắn chưa ghi → `RATE_LIMITED`.
 - `create-trial-order`: timeout/mất mạng/5xx/body không đọc được →
   `BackendError` mã `AMBIGUOUS`. Bot **không tự gửi lại** lệnh cấp gói;
   engine kiểm tra `order-status` theo idempotency key, không rõ thì đơn

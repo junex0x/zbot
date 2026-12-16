@@ -234,3 +234,19 @@ test('downloader: https + allowlist + trần dung lượng + redirect kiểm tra
   assert.equal(isPrivateIp('::1'), true);
   assert.equal(isPrivateIp('8.8.8.8'), false);
 });
+
+test('normalizeZcaMessage: displayName từ data.dName khi có, vắng thì không bịa', () => {
+  const base = {
+    type: ThreadType.User, isSelf: false, threadId: 'user-9',
+    data: { msgId: 'm9', uidFrom: 'user-9', ts: '1700000000000', content: 'xin chào', dName: '  Tên Khách  ' },
+  };
+  const withName = normalizeZcaMessage(base, ThreadType);
+  assert.equal(withName.displayName, 'Tên Khách');
+  assert.equal(withName.text, 'xin chào');
+  const noName = normalizeZcaMessage(
+    { ...base, data: { ...base.data, dName: undefined } }, ThreadType);
+  assert.ok(!('displayName' in noName));
+  const blankName = normalizeZcaMessage(
+    { ...base, data: { ...base.data, dName: '   ' } }, ThreadType);
+  assert.ok(!('displayName' in blankName));
+});

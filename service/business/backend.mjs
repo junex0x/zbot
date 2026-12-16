@@ -146,14 +146,8 @@ export class MockBackend {
     this.supportRequests = this.supportRequests ?? [];
     const record = { id: `sup_${this.supportRequests.length + 1}`, ...input };
     this.supportRequests.push(record);
-    return { ok: true, id: record.id };
+    return { ok: true, id: record.id, supportId: record.id, status: 'open' };
   }
-
-  async getPersonalizationOptions({ group }) {
-    return [{ id: `${group}-1`, label: `Mẫu ${group} 1` }, { id: `${group}-2`, label: `Mẫu ${group} 2` }];
-  }
-
-  async applyPersonalization() { return { ok: true }; }
 }
 
 /**
@@ -180,22 +174,32 @@ export class HttpBackendClient {
     }
   }
 
+  // Customer schemas are .strict(): send exactly the allowed fields so a
+  // stray caller field can never turn a valid request into INVALID_INPUT.
   getTrialOffer() { return this.#call('trial-offer', {}); }
-  checkUsername(input) { return this.#call('check-username', input); }
-  createTrialOrder(input) {
-    return this.#call('create-trial-order', input, { ambiguousOnFailure: true });
+  checkUsername({ username, zaloUserId } = {}) {
+    return this.#call('check-username', { username, zaloUserId });
   }
-  async getOrderStatus(input) {
+  createTrialOrder({ idempotencyKey, zaloUserId, username, packageCode, source } = {}) {
+    return this.#call('create-trial-order',
+      { idempotencyKey, zaloUserId, username, packageCode, source },
+      { ambiguousOnFailure: true });
+  }
+  async getOrderStatus({ idempotencyKey, orderId, zaloUserId } = {}) {
     try {
-      return await this.#call('order-status', input);
+      return await this.#call('order-status', {
+        zaloUserId,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(orderId ? { orderId } : {}),
+      });
     } catch (err) {
       if (err.code === 'NOT_FOUND') return null;
       throw err;
     }
   }
-  async verifyAccessCode(input) {
+  async verifyAccessCode({ username, code, zaloUserId } = {}) {
     try {
-      const data = await this.#call('verify-access-code', input);
+      const data = await this.#call('verify-access-code', { username, code, zaloUserId });
       return { ok: Boolean(data?.ok) };
     } catch (err) {
       if (['INVALID_CODE', 'FORBIDDEN', 'NOT_FOUND', 'INVALID_INPUT'].includes(err.code)) {
@@ -204,29 +208,44 @@ export class HttpBackendClient {
       throw err;
     }
   }
-  async checkPermission(input) {
+  async checkPermission({ zaloUserId, username, action } = {}) {
     try {
-      const data = await this.#call('check-permission', input);
+      const data = await this.#call('check-permission',
+        { zaloUserId, username, ...(action ? { action } : {}) });
       return { allowed: Boolean(data?.allowed), expired: Boolean(data?.expired), reason: data?.reason };
     } catch (err) {
       if (err.code === 'FORBIDDEN') return { allowed: false, expired: false };
       throw err;
     }
   }
-  getAccount(input) { return this.#call('account', input); }
-  async getOrders(input) {
-    const data = await this.#call('orders', input);
+  getAccount({ zaloUserId, username } = {}) {
+    return this.#call('account', { zaloUserId, username });
+  }
+  async getOrders({ zaloUserId } = {}) {
+    const data = await this.#call('orders', { zaloUserId });
     return Array.isArray(data) ? data : (data?.orders ?? []);
   }
-  createSupport(input) { return this.#call('support-create', input); }
-  // Legacy generic personalization: routed through the management action.
-  // The wired bot uses the management module directly; kept for interface
-  // compatibility with older callers/tests.
-  getPersonalizationOptions(input) {
-    return this.#call('management', { method: 'getPersonalizationOptions', params: input });
+  /**
+   * Customer support-create schema is strict
+   * {zaloUserId, username?, orderCode?, message} with orderCode matching
+   * /^LS[A-F0-9]{12}$/. Map the engine's {text, orderCode} shape onto it
+   * and drop anything the schema would reject (null username, local order
+   * ids) instead of failing the whole request as INVALID_INPUT.
+   */
+  createSupport({ zaloUserId, username, orderCode, text, message } = {}) {
+    const body = {
+      zaloUserId,
+      message: String(message ?? text ?? '').trim().slice(0, 1000),
+    };
+    if (typeof username === 'string' && /^[a-z0-9._]{3,30}$/.test(username)) {
+      body.username = username;
+    }
+    if (typeof orderCode === 'string' && /^LS[A-F0-9]{12}$/.test(orderCode)) {
+      body.orderCode = orderCode;
+    }
+    return this.#call('support-create', body);
   }
-  applyPersonalization(input) {
-    return this.#call('management', { method: 'applyPersonalization', params: input },
-      { ambiguousOnFailure: true });
-  }
+  // No getPersonalizationOptions/applyPersonalization here: the customer
+  // management allowlist has no such methods (UNSUPPORTED). In-bot
+  // personalization goes through the management module only.
 }

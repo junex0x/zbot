@@ -43,10 +43,20 @@ export function acquireLock(dir) {
     if (alive) return null;
     try { unlinkSync(path); } catch { return null; }
   }
-  writeFileSync(path, String(process.pid), { flag: 'wx' });
+  try {
+    writeFileSync(path, String(process.pid), { flag: 'wx' });
+  } catch {
+    return null; // lost the race to another process between check and create
+  }
   return {
     path,
-    release() { try { unlinkSync(path); } catch { /* already gone */ } },
+    release() {
+      // Only remove the lock if it is still ours; a successor process may
+      // already hold a fresh lock at the same path.
+      try {
+        if (readFileSync(path, 'utf8').trim() === String(process.pid)) unlinkSync(path);
+      } catch { /* already gone */ }
+    },
   };
 }
 
@@ -56,7 +66,12 @@ export class PerUserQueue {
   run(userId, fn) {
     const prev = this.chains.get(userId) ?? Promise.resolve();
     const next = prev.then(fn, fn);
-    this.chains.set(userId, next.catch(() => {}));
+    const tracked = next.catch(() => {});
+    this.chains.set(userId, tracked);
+    // Do not leak one map entry per customer forever.
+    tracked.then(() => {
+      if (this.chains.get(userId) === tracked) this.chains.delete(userId);
+    });
     return next;
   }
 }

@@ -121,3 +121,42 @@ test('đính kèm qua core: khung Photobooth tải bằng downloader được n�
   assert.ok(downloads[0].maxBytes > 0);
   assert.ok(done.includes('Khung hoa') || done.includes('khung'), done);
 });
+
+test('báo cáo hội thoại lên hàng đợi admin: throttle theo bước, không kèm nội dung tin', async () => {
+  const bot = makeBot();
+  await bot.activate('u1', 'report.locket');
+  const queue = bot.poller.queueClient;
+  let seq = 0;
+  const send = (text, extra = {}) => bot.handleEvent({
+    eventId: `rep_${++seq}`, zaloUserId: 'u1', text, displayName: 'Tên Khách', ...extra,
+  });
+  await send('menu');
+  let events = queue.events.filter((e) => e.type === 'conversation');
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0].payload, {
+    zaloUserId: 'u1', displayName: 'Tên Khách',
+    managedUsername: 'report.locket', step: 'menu',
+  });
+  assert.ok(!('text' in events[0].payload));
+  await send('menu'); // cùng bước/username/tên: throttle, không báo lại
+  assert.equal(queue.events.filter((e) => e.type === 'conversation').length, 1);
+  await send('2'); // sang bước bảng giá
+  events = queue.events.filter((e) => e.type === 'conversation');
+  assert.equal(events.length, 2);
+  assert.equal(events[1].payload.step, 'price');
+  assert.equal(events[1].payload.displayName, 'Tên Khách');
+  await send('1'); // chọn gói -> bước chọn username
+  events = queue.events.filter((e) => e.type === 'conversation');
+  assert.equal(events.length, 3);
+  assert.equal(events[2].payload.step, 'price_username');
+  // Tin nhóm/tin của mình không báo cáo
+  await bot.handleEvent({ eventId: 'rep_g', zaloUserId: 'u1', text: 'menu', isGroup: true, displayName: 'Tên Khách' });
+  await bot.handleEvent({ eventId: 'rep_o', zaloUserId: 'u1', text: 'menu', isOwn: true, displayName: 'Tên Khách' });
+  assert.equal(queue.events.filter((e) => e.type === 'conversation').length, 3);
+  // Đổi tên hiển thị thì báo lại dù cùng bước
+  await send('0', { displayName: 'Tên Mới' }); // quay lại bảng giá + tên mới
+  events = queue.events.filter((e) => e.type === 'conversation');
+  assert.equal(events.length, 4);
+  assert.equal(events[3].payload.displayName, 'Tên Mới');
+  assert.ok(events.every((e) => !('text' in e.payload)));
+});

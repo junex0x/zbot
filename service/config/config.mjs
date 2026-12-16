@@ -12,9 +12,16 @@ export const DEFAULT_CONFIG = Object.freeze({
   adminContactUrl: 'https://zalo.me/0783993549',
   customerSiteUrl: 'https://hinalkg12.vercel.app',
   adminSiteUrl: '', // optional, only used inside owner notifications
-  greeting: 'Chào bạn, đây là trợ lý Locket Studio. Bạn có thể dùng thử Gold 24 giờ, quản lý Locket và xem hướng dẫn ngay tại đây.',
-  menuIntro: 'Gửi số tương ứng với mục bạn muốn mở.',
+  // Defaults preserve the bot's current menu wording; admin config_sync
+  // overrides take effect in the menu (see ConversationEngine.menuText).
+  greeting: 'Chào bạn! Bạn muốn làm gì hôm nay?',
+  menuIntro: 'Gửi số để chọn. Gõ menu để mở lại danh sách này.',
+  menuLabels: {
+    trial: 'Dùng thử Gold 24 giờ', paid: 'Bảng giá và mua Gold',
+    guide: 'Hướng dẫn cài Gold', support: 'Liên hệ hỗ trợ',
+  },
   faqText: '',
+  postActivationMessage: '',
   trialBenefits: [
     'Trải nghiệm Locket Gold trong 24 giờ, không cần chuyển khoản.',
   ],
@@ -90,6 +97,31 @@ function checkHttpsUrl(value, path, errors, { allowEmpty = false } = {}) {
   if (url.username || url.password) errors.push(`${path} không được chứa thông tin đăng nhập`);
 }
 
+/**
+ * Normalize an admin config_sync payload into bot overrides: map the
+ * admin personalization group name photobooth -> frames. Pure; the caller
+ * validates via loadConfig. A null admin guide means "not configured in
+ * admin", never "delete the bot's approved guide" (handled by poller).
+ */
+export function normalizeAdminConfigOverrides(payloadConfig) {
+  const overrides = structuredClone(payloadConfig ?? {});
+  const groups = overrides.personalizationGroups;
+  if (groups && typeof groups === 'object' && !Array.isArray(groups)) {
+    if (groups.photobooth !== undefined && groups.frames === undefined) {
+      groups.frames = groups.photobooth;
+    }
+    delete groups.photobooth;
+  }
+  const labels = overrides.personalizationGroupLabels;
+  if (labels && typeof labels === 'object' && !Array.isArray(labels)) {
+    if (labels.photobooth !== undefined && labels.frames === undefined) {
+      labels.frames = labels.photobooth;
+    }
+    delete labels.photobooth;
+  }
+  return overrides;
+}
+
 /** Merge admin overrides over defaults, then validate. Throws on invalid config. */
 export function loadConfig(overrides = {}) {
   const cfg = structuredClone(DEFAULT_CONFIG);
@@ -160,8 +192,15 @@ export function validateConfig(cfg) {
       errors.push('menuLabels phải là object');
     } else Object.entries(cfg.menuLabels).forEach(([k, v]) => checkText(v ?? '', `menuLabels.${k}`, errors));
   }
-  if (cfg.guide?.general !== undefined && cfg.guide.general !== null && typeof cfg.guide.general === 'string') {
-    checkText(cfg.guide.general, 'guide.general', errors);
+  if (cfg.guide?.general !== undefined && cfg.guide.general !== null) {
+    const g = cfg.guide.general;
+    if (typeof g === 'string') checkText(g, 'guide.general', errors);
+    else if (typeof g === 'object' && Array.isArray(g.steps) && g.steps.length) {
+      checkText(g.title ?? '', 'guide.general.title', errors);
+      g.steps.forEach((s, i) => checkText(s, `guide.general.steps[${i}]`, errors));
+    } else {
+      errors.push('guide.general phải có title và steps không rỗng');
+    }
   }
   return errors;
 }

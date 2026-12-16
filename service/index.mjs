@@ -8,7 +8,7 @@
 // Provider/master keys never reach the phone.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadConfig } from './config/config.mjs';
+import { loadConfig, normalizeAdminConfigOverrides } from './config/config.mjs';
 import { FileStore, MemoryStore } from './store/store.mjs';
 import { MockAdapter, PerUserQueue, acquireLock, createAttachmentDownloader } from './adapter/adapter.mjs';
 import { ZcaJsAdapter } from './adapter/zca.mjs';
@@ -25,10 +25,25 @@ export function createBot({
   now, sleepFn, pollAttempts, pollDelayMs,
   management, managementBackend, downloader,
 } = {}) {
+  const theStore = store ?? new MemoryStore();
   // One shared config object for engine + management + notifications;
   // config_sync replaces it everywhere at once (see Poller.onConfigSync).
-  const holder = { config: loadConfig(configOverrides) };
-  const theStore = store ?? new MemoryStore();
+  // A previously synced admin config persisted in the store is reloaded on
+  // restart (explicit bootstrap overrides still win on top of it).
+  let syncedOverrides = {};
+  try {
+    const saved = theStore.get('configOverrides', 'current');
+    if (saved && typeof saved === 'object') {
+      syncedOverrides = normalizeAdminConfigOverrides(saved);
+      loadConfig(syncedOverrides); // validate before trusting persisted config
+    }
+  } catch {
+    syncedOverrides = {};
+    (logger ?? createLogger()).warn('Cấu hình đã đồng bộ lưu trong máy không hợp lệ, dùng cấu hình mặc định');
+  }
+  const holder = {
+    config: loadConfig({ ...syncedOverrides, ...configOverrides }),
+  };
   const theAdapter = adapter ?? new MockAdapter();
   const theBackend = backend ?? new MockBackend();
   const theLogger = logger ?? createLogger();
@@ -163,12 +178,22 @@ export function configOverridesFromEnv(env = process.env) {
 async function main() {
   loadDotEnv(process.env.BOT_ENV_FILE ?? '.env');
   const env = process.env;
-  const mode = env.BOT_MODE ?? 'mock';
+  const mode = (env.BOT_MODE ?? 'mock').trim();
+  if (!['mock', 'zca'].includes(mode)) {
+    console.error(`BOT_MODE không hợp lệ: ${mode} (chỉ nhận mock hoặc zca). Dừng.`);
+    process.exit(1);
+  }
   const dataDir = env.BOT_DATA_DIR ?? './data';
   const sessionDir = env.ZALO_SESSION_DIR ?? './session';
-  const token = env.ZALO_BOT_TOKEN || '';
-  const backendUrl = env.BOT_BACKEND_URL || '';
-  const adminUrl = env.BOT_ADMIN_URL || '';
+  const token = (env.ZALO_BOT_TOKEN || '').trim();
+  const backendUrl = (env.BOT_BACKEND_URL || '').trim();
+  const adminUrl = (env.BOT_ADMIN_URL || '').trim();
+  // Real Zalo + mock backend would send fabricated success messages to
+  // real customers. Refuse to start instead.
+  if (mode === 'zca' && (!backendUrl || !adminUrl || !token)) {
+    console.error('BOT_MODE=zca cần đủ BOT_BACKEND_URL, BOT_ADMIN_URL và ZALO_BOT_TOKEN. Dừng để tránh trả lời khách bằng dữ liệu mock.');
+    process.exit(1);
+  }
 
   // Mock mode when env is absent: existing local behavior, no network.
   const backend = backendUrl && token
@@ -209,18 +234,20 @@ async function main() {
     if (needsQr) bot.status.lastError = 'needs-relogin';
   }
 
-  const pollMs = Number(env.POLL_INTERVAL_MS ?? 15000);
-  const heartbeatMs = Number(env.HEARTBEAT_INTERVAL_MS ?? 30000);
+  const pollMs = Number(env.POLL_INTERVAL_MS) > 0 ? Number(env.POLL_INTERVAL_MS) : 15000;
+  const heartbeatMs = Number(env.HEARTBEAT_INTERVAL_MS) > 0 ? Number(env.HEARTBEAT_INTERVAL_MS) : 30000;
   const tick = async () => { await bot.poller.pollOnce(); await bot.notifications.flush().catch(() => {}); };
   await tick();
   setInterval(tick, pollMs);
   setInterval(() => bot.poller.heartbeat(), heartbeatMs);
   await bot.poller.heartbeat();
-  process.on('SIGINT', () => {
+  const shutdown = () => {
     adapter.disconnect?.().catch(() => {});
     lock?.release();
     process.exit(0);
-  });
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

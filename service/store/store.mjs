@@ -4,7 +4,7 @@
 // Implementations: MemoryStore (tests), FileStore (JSON file, atomic replace,
 // survives restart on the phone), SupabaseStore (interface stub — TODO wire to
 // the draft migrations; never run live writes from here without approval).
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export const COLLECTIONS = [
@@ -29,6 +29,28 @@ export class MemoryStore {
     if (this.state[coll][key] !== undefined) return false;
     this.state[coll][key] = value; this.persist(); return true;
   }
+  /**
+   * Drop dedupe/terminal records older than cutoffMs so the phone's JSON
+   * state (rewritten on every put) cannot grow without bound. Links,
+   * orders, conversations and open support requests are never pruned.
+   */
+  pruneOld(cutoffMs) {
+    let removed = 0;
+    const prune = (coll, when) => {
+      for (const [key, value] of Object.entries(this.state[coll] ?? {})) {
+        const at = Date.parse(when(value) ?? '');
+        if (Number.isFinite(at) && at < cutoffMs) {
+          delete this.state[coll][key]; removed += 1;
+        }
+      }
+    };
+    prune('processedEvents', (v) => v?.at);
+    prune('processedCommands', (v) => v?.at);
+    prune('nonces', (v) => v?.at);
+    prune('notifications', (v) => (v?.status === 'sent' || v?.status === 'failed') ? v.updatedAt : null);
+    if (removed) this.persist();
+    return removed;
+  }
   persist() {}
 }
 
@@ -38,8 +60,18 @@ export class FileStore extends MemoryStore {
     if (existsSync(path)) {
       try {
         const parsed = JSON.parse(readFileSync(path, 'utf8'));
-        state = { ...emptyState(), ...parsed };
-      } catch { /* corrupt file: start empty rather than crash-loop on the phone */ }
+        state = emptyState();
+        for (const coll of COLLECTIONS) {
+          if (parsed?.[coll] && typeof parsed[coll] === 'object' && !Array.isArray(parsed[coll])) {
+            state[coll] = parsed[coll];
+          }
+        }
+      } catch {
+        // Corrupt file: keep it for forensics instead of silently wiping
+        // links/orders, then start empty rather than crash-loop.
+        try { renameSync(path, `${path}.corrupt-${Date.now()}`); } catch { /* best effort */ }
+        console.error('Tệp trạng thái bot bị hỏng, đã đổi tên giữ lại và bắt đầu trạng thái mới.');
+      }
     }
     super(state);
     this.path = path;
@@ -47,7 +79,8 @@ export class FileStore extends MemoryStore {
   }
   persist() {
     const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.state));
+    writeFileSync(tmp, JSON.stringify(this.state), { mode: 0o600 });
+    try { chmodSync(tmp, 0o600); } catch { /* mode only applies on create */ }
     renameSync(tmp, this.path); // atomic on same filesystem
   }
 }

@@ -19,11 +19,16 @@ export class NotificationQueue {
   constructor({ store, config, adapter, logger, now = () => Date.now(), maxAttempts = 5 }) {
     this.store = store; this.config = config; this.adapter = adapter;
     this.logger = logger; this.now = now; this.maxAttempts = maxAttempts;
+    this.flushing = false; // reentrancy guard: tick + chat flush must not double-send
   }
 
   /** Enqueue if enabled. Never throws into the caller's transaction. */
   enqueue(eventType, payload = {}) {
     try {
+      if (!NOTIFICATION_EVENTS.includes(eventType)) {
+        this.logger?.warn('Bỏ qua thông báo loại không nhận diện được', { eventType: String(eventType).slice(0, 40) });
+        return null;
+      }
       if (!this.config.toggles.notifications) return null;
       if (this.config.notificationEvents[eventType] === false) return null;
       if (!this.config.notificationRecipientId) return null;
@@ -66,12 +71,25 @@ export class NotificationQueue {
 
   /** Attempt delivery of queued items. Failures stay queued until maxAttempts. */
   async flush() {
+    if (this.flushing) return 0;
+    this.flushing = true;
+    try {
+      return await this.#flushInner();
+    } finally {
+      this.flushing = false;
+    }
+  }
+
+  async #flushInner() {
     let sent = 0;
     for (const item of this.store.all('notifications')) {
       if (item.status !== 'queued') continue;
+      // Backoff between attempts so a disconnect does not burn all retries
+      // within a few poll ticks.
+      if (item.nextAttemptAt && Date.parse(item.nextAttemptAt) > this.now()) continue;
       try {
         await this.adapter.sendText(this.config.notificationRecipientId, this.render(item));
-        item.status = 'sent'; item.attempts += 1;
+        item.status = 'sent'; item.attempts += 1; delete item.nextAttemptAt;
         item.updatedAt = new Date(this.now()).toISOString();
         this.store.put('notifications', item.id, item);
         sent += 1;
@@ -79,6 +97,10 @@ export class NotificationQueue {
         item.attempts += 1;
         item.updatedAt = new Date(this.now()).toISOString();
         if (item.attempts >= this.maxAttempts) item.status = 'failed';
+        else {
+          const delayMs = Math.min(15 * 60 * 1000, 30 * 1000 * 2 ** (item.attempts - 1));
+          item.nextAttemptAt = new Date(this.now() + delayMs).toISOString();
+        }
         this.store.put('notifications', item.id, item);
         this.logger?.warn('Gửi thông báo cho chủ thất bại, sẽ thử lại', { id: item.id, attempts: item.attempts });
       }

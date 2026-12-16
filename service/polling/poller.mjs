@@ -9,10 +9,10 @@
 //   putTransientQr({ qrPayload, expiresAt }) // admin-only, short expiry, never logged
 // Command types: request_qr | config_sync | takeover | return_to_bot |
 //                test_send | notification_event | logout |
-//                pause_customer | resume_customer
+//                pause_customer | resume_customer | unlink
 // Unknown command types are skipped safely (acked, never executed).
 import { backoffDelayMs, MAX_RECONNECT_ATTEMPTS } from '../adapter/adapter.mjs';
-import { loadConfig } from '../config/config.mjs';
+import { loadConfig, normalizeAdminConfigOverrides } from '../config/config.mjs';
 import { BotHttpClient } from '../http/bot-client.mjs';
 import { newId } from '../util.mjs';
 
@@ -126,6 +126,9 @@ export class Poller {
     now = () => Date.now(), qrTtlMs = 2 * 60 * 1000, management = null, onConfigSync = null }) {
     Object.assign(this, { store, queueClient, adapter, engine, notifications, status, logger, now, qrTtlMs, management, onConfigSync });
     this.failures = 0;
+    this.polling = false; // overlap guard: interval ticks must not double-run commands
+    this.heartbeating = false;
+    this.lastPruneAt = 0;
   }
 
   nextDelayMs() {
@@ -133,6 +136,8 @@ export class Poller {
   }
 
   async heartbeat() {
+    if (this.heartbeating) return false;
+    this.heartbeating = true;
     try {
       await this.queueClient.postHeartbeat(this.status.snapshot());
       this.status.lastHeartbeatOkAt = new Date(this.now()).toISOString();
@@ -141,6 +146,8 @@ export class Poller {
     } catch {
       this.status.offline = true; // honest offline state; queue keeps working locally
       return false;
+    } finally {
+      this.heartbeating = false;
     }
   }
 
@@ -150,7 +157,9 @@ export class Poller {
     try {
       await this.queueClient.postEvent({ eventId: newId('evt'), type, payload });
       return true;
-    } catch {
+    } catch (err) {
+      this.logger?.warn('Báo sự kiện lên admin thất bại',
+        { type, error: String(err?.code ?? 'UNAVAILABLE') });
       return false;
     }
   }
@@ -158,6 +167,22 @@ export class Poller {
   /** One poll cycle. Safe across offline gaps/restarts: processed command IDs
    *  persist in the store, so redelivery never repeats side-effects. */
   async pollOnce() {
+    if (this.polling) return { ok: false, handled: 0, skipped: true };
+    this.polling = true;
+    try {
+      return await this.#pollOnceInner();
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  async #pollOnceInner() {
+    // Bounded local growth on the phone: dedupe records older than 30 days
+    // can no longer be redelivered by the queue (attempts/expiry bounded).
+    if (this.now() - this.lastPruneAt > 60 * 60 * 1000) {
+      this.lastPruneAt = this.now();
+      try { this.store.pruneOld?.(this.now() - 30 * 24 * 3600 * 1000); } catch { /* prune is housekeeping */ }
+    }
     let items;
     try {
       items = await this.queueClient.poll();
@@ -182,7 +207,7 @@ export class Poller {
         handled += 1;
       } catch (err) {
         this.logger?.warn('Xử lý lệnh admin thất bại',
-          { type: item.type, error: String(err?.message ?? err).slice(0, 300) });
+          { type: item.type, error: String(err?.code ?? err?.name ?? 'unknown').slice(0, 80) });
         continue; // leave unacked for bounded redelivery by the server
       }
       await this.queueClient.ack(item.id).catch(() => {});
@@ -207,37 +232,34 @@ export class Poller {
         break;
       }
       case 'config_sync': {
-        const overrides = structuredClone(payload.config ?? {});
-        // Admin group names -> management group ids (photobooth = frames;
-        // ai/music/dns already match). Explicit admin value wins.
-        const groups = overrides.personalizationGroups;
-        if (groups && typeof groups === 'object') {
-          if (groups.photobooth !== undefined && groups.frames === undefined) {
-            groups.frames = groups.photobooth;
-          }
-          delete groups.photobooth;
-        }
+        const overrides = normalizeAdminConfigOverrides(payload.config ?? {});
         const next = loadConfig(overrides); // validated; secrets/code rejected
         // Keep the management guide in step with an admin-synced core guide.
+        // A null admin guide means "not configured in admin" and must not
+        // wipe the bot's approved built-in guide.
         if (overrides.guide && typeof overrides.guide === 'object') {
           for (const device of ['iphone', 'android']) {
-            if (device in overrides.guide) next.managementGuide[device] = overrides.guide[device];
+            if (overrides.guide[device]) next.managementGuide[device] = overrides.guide[device];
           }
         }
         this.engine.config = next;
         if (this.notifications) this.notifications.config = next;
         if (this.management) this.management.config = next;
         this.onConfigSync?.(next);
-        this.store.put('configOverrides', 'current', payload.config ?? {});
+        // Persist the normalized overrides so a restart reloads the synced
+        // config instead of falling back to defaults until the next save.
+        this.store.put('configOverrides', 'current', overrides);
         this.logger?.info('Đã đồng bộ cấu hình bot từ admin');
         break;
       }
       case 'takeover': {
+        if (!payload.zaloUserId) break;
         this.store.put('takeovers', payload.zaloUserId,
           { active: true, at: new Date(this.now()).toISOString(), by: payload.by ?? 'admin' });
         break;
       }
       case 'return_to_bot': {
+        if (!payload.zaloUserId) break;
         this.store.put('takeovers', payload.zaloUserId,
           { active: false, at: new Date(this.now()).toISOString(), by: payload.by ?? 'admin' });
         break;
@@ -284,6 +306,17 @@ export class Poller {
         if (payload.zaloUserId) {
           this.store.put('pausedCustomers', payload.zaloUserId,
             { paused: false, at: new Date(this.now()).toISOString(), by: payload.by ?? 'admin' });
+        }
+        break;
+      }
+      case 'unlink': {
+        // Admin removed the server-side zalo_links row; drop the bot-local
+        // link too so the username stops appearing in the customer's menu.
+        // (Admin must enqueue this command; deleting the DB row alone
+        // leaves the local link behind.)
+        if (payload.zaloUserId && payload.username) {
+          this.store.delete('links', `${payload.zaloUserId}:${payload.username}`);
+          this.management?.clearSession?.(payload.zaloUserId);
         }
         break;
       }

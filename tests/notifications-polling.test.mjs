@@ -20,7 +20,11 @@ test('thông báo chủ: xếp hàng, gửi cho đúng người nhận, lỗi g�
   const adapter2 = new MockAdapter(); adapter2.failSend = true;
   const bot2 = makeBot({ adapter: adapter2 });
   await bot2.activate('u1', 'uma.locket');
-  for (let i = 0; i < 6; i += 1) await bot2.notifications.flush();
+  for (let i = 0; i < 6; i += 1) {
+    await bot2.notifications.flush();
+    // Backoff between attempts: fast-forward past nextAttemptAt each round.
+    for (const n of bot2.store.all('notifications')) delete n.nextAttemptAt;
+  }
   assert.equal(bot2.store.all('orders')[0].status, 'completed');
   assert.ok(bot2.store.all('notifications').every((n) => n.status === 'failed' && n.attempts <= 5));
 });

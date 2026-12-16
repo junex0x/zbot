@@ -48,7 +48,7 @@ chạy cả test core + management + HTTP/adapter/wiring.
    https có trần dung lượng, không redirect tới host ngoài allowlist, chặn
    IP riêng/DNS rebinding. Module kiểm tra SSRF trước khi gọi downloader.
 6. Backend thật: `HttpManagementBackend` trong `backend-client.mjs` gọi
-   `POST {BOT_BACKEND_URL}/api/bot/management {method, params}` theo hợp
+   `POST {BOT_BACKEND_URL}/api/bot/management {method, params}` cho các method trong allowlist customer; `checkPermission`/`getAccount` đi action riêng `check-permission`/`account` theo hợp
    đồng ký HMAC (`docs/INTEGRATION.md`); điện thoại không giữ master key.
    Backend quyết quyền + hết hạn, gọi provider, dịch lỗi sang tiếng Việt,
    không trả mã lỗi thô/bí mật. Hai action web khách riêng:

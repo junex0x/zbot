@@ -88,6 +88,13 @@ export class ManagementHandler {
     return [prompt];
   }
   #clear(userId) { this.sessions.delete(userId); }
+  /** Drop expired sessions (they may hold an AI key / file bytes in memory). */
+  #purgeExpired() {
+    const now = this.now();
+    for (const [userId, s] of this.sessions) {
+      if (now > s.expiresAt) this.sessions.delete(userId);
+    }
+  }
   clearSession(userId) { this.#clear(userId); }
   clearAllSessions() { this.sessions.clear(); }
   #groupEnabled(id) {
@@ -104,7 +111,8 @@ export class ManagementHandler {
       perm = await this.backend.checkPermission({ zaloUserId: userId, username, action: write ? 'write' : 'view' });
     } catch (err) {
       this.logger?.warn?.('Kiểm tra quyền quản lý thất bại',
-        { username, error: String(err?.code ?? err?.message ?? err).slice(0, 200) });
+        { username, error: String(err?.code ?? err?.message ?? err).slice(0, 200),
+          ...(err?.status ? { status: err.status } : {}) });
       return { error: 'Chưa kiểm tra được quyền quản lý lúc này. Bạn thử lại sau; bot chưa thực hiện thay đổi.' };
     }
     if (!perm.allowed) {
@@ -126,6 +134,12 @@ export class ManagementHandler {
         return e.message; // backend messages are already customer-safe Vietnamese
       case 'TIMEOUT': case 'AMBIGUOUS':
         return 'Thay đổi đang được kiểm tra. Chưa thể xác nhận đã lưu; bạn chưa cần gửi lại để tránh thao tác trùng.';
+      case 'RATE_LIMITED':
+        return 'Thao tác quá nhanh. Bạn chờ một phút rồi thử lại nhé; chưa có thay đổi mới nào được lưu.';
+      case 'NOT_INSTALLED':
+        return 'Tính năng này chưa sẵn sàng trên hệ thống. Bạn liên hệ admin để kiểm tra; chưa có thay đổi mới nào được lưu.';
+      case 'UNSUPPORTED':
+        return 'Tính năng này chưa được hỗ trợ qua bot Zalo. Bạn có thể dùng website hoặc liên hệ hỗ trợ.';
       default:
         return 'Chưa gửi được thay đổi. Dữ liệu đã lưu trước đó vẫn được giữ nguyên. Bạn có thể thử lại.';
     }
@@ -182,6 +196,7 @@ export class ManagementHandler {
   }
 
   async start(userId) {
+    this.#purgeExpired();
     const usernames = await this.#usernames(userId);
     if (!usernames.length) {
       this.#clear(userId);
@@ -224,6 +239,7 @@ export class ManagementHandler {
 
   /** Current management step/username for conversation reporting (no text). */
   sessionInfo(userId) {
+    this.#purgeExpired();
     const s = this.sessions.get(userId);
     if (!s) return null;
     return { step: s.step, username: s.data?.username ?? null };
@@ -331,6 +347,7 @@ export class ManagementHandler {
     if (!userId || event.isOwn) return null;
     if (event.isGroup) return this.sessions.has(userId) ? [] : null; // private only
     const s = this.sessions.get(userId);
+    this.#purgeExpired(); // other users' expired sessions (may hold secrets)
     if (!s) return null;
     if (this.now() > s.expiresAt) {
       this.#clear(userId);
@@ -346,6 +363,12 @@ export class ManagementHandler {
       return await this.#dispatch(userId, s, n, String(text ?? ''), event);
     } catch (e) {
       const username = s.data.username ?? '';
+      this.logger?.warn?.('Thao tác quản lý thất bại',
+        { username: username || null, error: String(e?.code ?? 'unknown').slice(0, 80) });
+      if (!username) {
+        this.#clear(userId);
+        return [this.#errorText(e, username), 'Gõ menu để mở lại danh sách.'];
+      }
       return this.#menu(userId, username, this.#errorText(e, username));
     }
   }
@@ -741,12 +764,14 @@ export class ManagementHandler {
     return this.#set(userId, 'mgmt_ai', { username, configured: ai.configured }, lines.join('\n'));
   }
 
-  async #dns(userId, username, prefix = '') {
-    const lines = [];
-    if (prefix) lines.push(prefix, '');
-    lines.push('HỒ SƠ CÀI GOLD (DNS)', '', `Username: ${username}`, '',
-      '1. Xem link cài đặt', '2. Tạo link cài đặt mới', '3. Hướng dẫn cài Gold', '', '0. Quay lại');
-    return this.#set(userId, 'mgmt_dns', { username }, lines.join('\n'));
+  async #dns(userId, username, prefixFrame = null) {
+    const lines = ['HỒ SƠ CÀI GOLD (DNS)', '', `Username: ${username}`, '',
+      '1. Xem link cài đặt', '2. Tạo link cài đặt mới', '3. Hướng dẫn cài Gold', '', '0. Quay lại'];
+    // The prefix frame may contain the DNS link: keep it out of the
+    // session prompt so an invalid reply never resends the link.
+    this.#set(userId, 'mgmt_dns', { username }, lines.join('\n'));
+    const frame = typeof prefixFrame === 'string' ? prefixFrame.trim() : prefixFrame;
+    return frame ? [frame, lines.join('\n')] : [lines.join('\n')];
   }
 
   async #music(userId, username, prefix = '') {
