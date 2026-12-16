@@ -11,7 +11,7 @@
 // Inbound event: {eventId, zaloUserId, text, isGroup, isOwn, at,
 //                 attachment?: {url, fileName?, size?}}
 // Session files live under ZALO_SESSION_DIR on the phone, outside Git.
-import { existsSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 export { createAttachmentDownloader, isPrivateIp } from './downloader.mjs';
@@ -31,7 +31,18 @@ export const MAX_RECONNECT_ATTEMPTS = 8;
 export function acquireLock(dir) {
   mkdirSync(dir, { recursive: true });
   const path = join(dir, 'listener.lock');
-  if (existsSync(path)) return null;
+  if (existsSync(path)) {
+    // Stale lock from a killed process must not block restart forever:
+    // steal it only when the recorded pid is no longer alive.
+    let pid = NaN;
+    try { pid = Number(readFileSync(path, 'utf8').trim()); } catch { /* unreadable */ }
+    let alive = pid === process.pid; // another adapter in this process
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+      try { process.kill(pid, 0); alive = true; } catch { alive = false; }
+    }
+    if (alive) return null;
+    try { unlinkSync(path); } catch { return null; }
+  }
   writeFileSync(path, String(process.pid), { flag: 'wx' });
   return {
     path,
