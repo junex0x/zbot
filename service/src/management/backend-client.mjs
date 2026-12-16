@@ -1,0 +1,353 @@
+// Management BackendClient interface + contract-shaped mock.
+//
+// The bot never calls the provider directly. Every method goes to the
+// Locket Studio backend, which owns ownership/permission checks and the
+// provider key (survey §3/§5.2). All methods are async, take
+// { zaloUserId, username, ... } and throw ManagementBackendError with a
+// stable `code` on failure. Writes resolve ONLY after the backend/provider
+// confirms; ambiguous outcomes throw code 'AMBIGUOUS'/'TIMEOUT' and must be
+// shown as "Cần kiểm tra", never retried automatically.
+//
+// Interface (29-operation registry, contract verified 2026-12-03, plus
+// Tier C music/bonus-apps which exist in code but outside the contract):
+//   checkPermission({zaloUserId, username, action})
+//     -> { allowed, expired, reason? }   // backend decides; expired = Gold/access expired
+//   getAccount({zaloUserId, username})
+//     -> { username, plan, status, active, activatedAt, expiresAt,
+//          accessExpiresAt, notesCount, framesCount, eligibleTrial, eligibleBuy }
+//   listNotes -> { notes: [{id, text, theme?}], pinned: {text}|null, max: 20 }
+//   createNote({text}) -> { note }        updateNote({id, text}) -> { note }
+//   deleteNote({id}) -> { ok:true }
+//   setPinned({text}) -> { pinned }       deletePinned() -> { ok:true }
+//   listFrames -> { frames: [{id, name, shots, hasPreview, createdAt}] }
+//   uploadFrame({name, shots, imageBase64}) -> { frame }   // JSON only
+//   uploadFramePreview({id, previewImageBase64}) -> { ok:true, previewWarning? }
+//   updateFrame({id, name}) -> { frame }  deleteFrame({id}) -> { ok:true }
+//   getPreferences -> { preferences: {...} }
+//   savePreferences({fields}) -> { preferences }  // ONLY requested fields
+//   getAiStatus -> { configured, shared }  // NO per-user usage numbers exist
+//   deleteAiKey() -> { ok:true }           // attaching a key is web-only
+//   getGoldDate -> { date }                saveGoldDate({date}) / resetGoldDate()
+//   getDns -> { dnsUrl }                   rotateDns() -> { dnsUrl }
+//   getMusic -> { fx_enabled, audio_mode, preset }        // Tier C
+//   saveMusic({fields}) -> { music }                      // Tier C, read-back
+//   getBonusApps -> { apps: {youtube: bool|null, ...} }   // Tier C
+//   setBonusApp({app, enabled}) -> { apps }               // Tier C, read-back
+//
+// Error codes: FORBIDDEN, EXPIRED, QUOTA_FULL, BODY_TOO_LARGE,
+// INVALID_IMAGE, INVALID_INPUT, NOT_FOUND, TIMEOUT, AMBIGUOUS, UNAVAILABLE.
+
+import { BotHttpClient, BotHttpError } from '../../http/bot-client.mjs';
+
+export class ManagementBackendError extends Error {
+  constructor(code, message) { super(message ?? code); this.code = code; }
+}
+
+const err = (code, msg) => new ManagementBackendError(code, msg);
+
+/**
+ * In-memory mock implementing the contract shapes incl. error cases.
+ * opts: {
+ *   owners: { zaloUserId: [username, ...] },
+ *   accounts: { username: {plan,status,active,activatedAt,expiresAt,...} },
+ *   expired: [username],           // writes blocked, reads still allowed
+ *   notes/frames/preferences/ai/goldDate/dns/music/bonusApps seeds per username,
+ *   frameQuota: number|null,       // null = unknown (40 vs 16 conflict)
+ *   failNext: { method: code },    // one-shot error injection
+ * }
+ * Records every call in `calls` ({method, payload}) for payload assertions.
+ * Payloads recorded here are test-only; never log them in production
+ * (imageBase64/dnsUrl are sensitive).
+ */
+export class MockManagementBackend {
+  constructor(opts = {}) {
+    this.owners = new Map(Object.entries(opts.owners ?? {}).map(([k, v]) => [k, new Set(v)]));
+    this.expired = new Set(opts.expired ?? []);
+    this.accounts = new Map(Object.entries(opts.accounts ?? {}));
+    this.notes = new Map(); this.pinned = new Map(); this.frames = new Map();
+    this.preferences = new Map(); this.ai = new Map(); this.goldDate = new Map();
+    this.dns = new Map(); this.music = new Map(); this.bonusApps = new Map();
+    for (const [u, v] of Object.entries(opts.notes ?? {})) this.notes.set(u, structuredClone(v));
+    for (const [u, v] of Object.entries(opts.pinned ?? {})) this.pinned.set(u, v ? { ...v } : null);
+    for (const [u, v] of Object.entries(opts.frames ?? {})) this.frames.set(u, structuredClone(v));
+    for (const [u, v] of Object.entries(opts.preferences ?? {})) this.preferences.set(u, { ...v });
+    for (const [u, v] of Object.entries(opts.ai ?? {})) this.ai.set(u, { ...v });
+    for (const [u, v] of Object.entries(opts.goldDate ?? {})) this.goldDate.set(u, v);
+    for (const [u, v] of Object.entries(opts.dns ?? {})) this.dns.set(u, v);
+    for (const [u, v] of Object.entries(opts.music ?? {})) this.music.set(u, { ...v });
+    for (const [u, v] of Object.entries(opts.bonusApps ?? {})) this.bonusApps.set(u, { ...v });
+    this.frameQuota = opts.frameQuota ?? null;
+    this.failNext = { ...(opts.failNext ?? {}) };
+    this.calls = [];
+    this.seq = 0;
+  }
+
+  #record(method, payload) {
+    this.calls.push({ method, payload: structuredClone(payload) });
+    const code = this.failNext[method];
+    if (code) { delete this.failNext[method]; throw err(code, `Mock lỗi ${code}`); }
+  }
+  #guard(zaloUserId, username, { write = false } = {}) {
+    if (!this.owners.get(zaloUserId)?.has(username)) {
+      throw err('FORBIDDEN', 'Username không thuộc quyền quản lý của Zalo này.');
+    }
+    if (write && this.expired.has(username)) {
+      throw err('EXPIRED', 'Gói đã hết hạn nên chưa thể thay đổi. Bạn vẫn xem được thông tin hiện tại.');
+    }
+  }
+  callsFor(method) { return this.calls.filter((c) => c.method === method); }
+
+  /** Core wiring: keep mock ownership in step with the core store links. */
+  syncOwnersForUser(zaloUserId, usernames) {
+    this.owners.set(zaloUserId, new Set(usernames));
+  }
+
+  async checkPermission({ zaloUserId, username }) {
+    this.#record('checkPermission', { zaloUserId, username });
+    const allowed = Boolean(this.owners.get(zaloUserId)?.has(username));
+    return { allowed, expired: this.expired.has(username), reason: allowed ? undefined : 'Chưa xác minh quyền sở hữu.' };
+  }
+
+  async getAccount({ zaloUserId, username }) {
+    this.#record('getAccount', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    const a = this.accounts.get(username) ?? {};
+    return {
+      username, plan: a.plan ?? null, status: a.status ?? 'unknown',
+      active: a.active ?? !this.expired.has(username),
+      activatedAt: a.activatedAt ?? null, expiresAt: a.expiresAt ?? null,
+      accessExpiresAt: a.accessExpiresAt ?? null,
+      notesCount: (this.notes.get(username) ?? []).length,
+      framesCount: (this.frames.get(username) ?? []).length,
+      eligibleTrial: a.eligibleTrial ?? null, eligibleBuy: a.eligibleBuy ?? null,
+    };
+  }
+
+  async listNotes({ zaloUserId, username }) {
+    this.#record('listNotes', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    return { notes: structuredClone(this.notes.get(username) ?? []), pinned: this.pinned.get(username) ?? null, max: 20 };
+  }
+  async createNote({ zaloUserId, username, text }) {
+    this.#record('createNote', { zaloUserId, username, text });
+    this.#guard(zaloUserId, username, { write: true });
+    const list = this.notes.get(username) ?? [];
+    if (list.length >= 20) throw err('QUOTA_FULL', 'Đã đủ 20 ghi chú riêng. Bạn xóa bớt một ghi chú rồi thêm lại nhé.');
+    if (String(text).length > 46) throw err('INVALID_INPUT', 'Ghi chú vượt 46 ký tự.');
+    const note = { id: `note_${++this.seq}`, text };
+    list.push(note); this.notes.set(username, list);
+    return { note: { ...note } };
+  }
+  async updateNote({ zaloUserId, username, id, text }) {
+    this.#record('updateNote', { zaloUserId, username, id, text });
+    this.#guard(zaloUserId, username, { write: true });
+    const note = (this.notes.get(username) ?? []).find((n) => n.id === id);
+    if (!note) throw err('NOT_FOUND', 'Không tìm thấy ghi chú này. Danh sách có thể đã thay đổi, bạn mở lại nhé.');
+    if (String(text).length > 46) throw err('INVALID_INPUT', 'Ghi chú vượt 46 ký tự.');
+    note.text = text;
+    return { note: { ...note } };
+  }
+  async deleteNote({ zaloUserId, username, id }) {
+    this.#record('deleteNote', { zaloUserId, username, id });
+    this.#guard(zaloUserId, username, { write: true });
+    const list = this.notes.get(username) ?? [];
+    const i = list.findIndex((n) => n.id === id);
+    if (i < 0) throw err('NOT_FOUND', 'Không tìm thấy ghi chú này. Danh sách có thể đã thay đổi, bạn mở lại nhé.');
+    list.splice(i, 1);
+    return { ok: true };
+  }
+  async setPinned({ zaloUserId, username, text }) {
+    this.#record('setPinned', { zaloUserId, username, text });
+    this.#guard(zaloUserId, username, { write: true });
+    if (String(text).length > 46) throw err('INVALID_INPUT', 'Ghi chú ghim vượt 46 ký tự.');
+    this.pinned.set(username, { text });
+    return { pinned: { text } };
+  }
+  async deletePinned({ zaloUserId, username }) {
+    this.#record('deletePinned', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    this.pinned.set(username, null);
+    return { ok: true };
+  }
+
+  async listFrames({ zaloUserId, username }) {
+    this.#record('listFrames', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    return { frames: structuredClone(this.frames.get(username) ?? []) };
+  }
+  async uploadFrame({ zaloUserId, username, name, shots, imageBase64 }) {
+    this.#record('uploadFrame', { zaloUserId, username, name, shots, imageBase64 });
+    this.#guard(zaloUserId, username, { write: true });
+    const body = Buffer.byteLength(JSON.stringify({ name, shots, image_base64: imageBase64 ?? '' }));
+    if (body > 8500) throw err('BODY_TOO_LARGE', 'Dữ liệu khung quá nặng (giới hạn khoảng 8,5 KB).');
+    if (!imageBase64) throw err('INVALID_IMAGE', 'Ảnh khung không hợp lệ.');
+    const list = this.frames.get(username) ?? [];
+    if (this.frameQuota !== null && list.length >= this.frameQuota) {
+      throw err('QUOTA_FULL', 'Đã đủ số khung cho phép. Bạn xóa bớt một khung rồi thêm lại nhé.');
+    }
+    const frame = { id: `frame_${++this.seq}`, name, shots, hasPreview: false, createdAt: new Date().toISOString() };
+    list.push(frame); this.frames.set(username, list);
+    return { frame: { ...frame } };
+  }
+  async uploadFramePreview({ zaloUserId, username, id, previewImageBase64 }) {
+    this.#record('uploadFramePreview', { zaloUserId, username, id, previewImageBase64 });
+    this.#guard(zaloUserId, username, { write: true });
+    const frame = (this.frames.get(username) ?? []).find((f) => f.id === id);
+    if (!frame) throw err('NOT_FOUND', 'Không tìm thấy khung này.');
+    const body = Buffer.byteLength(JSON.stringify({ preview_image_base64: previewImageBase64 ?? '' }));
+    if (body > 8500) throw err('BODY_TOO_LARGE', 'Ảnh xem trước quá nặng (giới hạn khoảng 8,5 KB).');
+    frame.hasPreview = true;
+    return { ok: true };
+  }
+  async updateFrame({ zaloUserId, username, id, name }) {
+    this.#record('updateFrame', { zaloUserId, username, id, name });
+    this.#guard(zaloUserId, username, { write: true });
+    const frame = (this.frames.get(username) ?? []).find((f) => f.id === id);
+    if (!frame) throw err('NOT_FOUND', 'Không tìm thấy khung này. Danh sách có thể đã thay đổi, bạn mở lại nhé.');
+    frame.name = name;
+    return { frame: { ...frame } };
+  }
+  async deleteFrame({ zaloUserId, username, id }) {
+    this.#record('deleteFrame', { zaloUserId, username, id });
+    this.#guard(zaloUserId, username, { write: true });
+    const list = this.frames.get(username) ?? [];
+    const i = list.findIndex((f) => f.id === id);
+    if (i < 0) throw err('NOT_FOUND', 'Không tìm thấy khung này. Danh sách có thể đã thay đổi, bạn mở lại nhé.');
+    list.splice(i, 1);
+    return { ok: true };
+  }
+
+  async getPreferences({ zaloUserId, username }) {
+    this.#record('getPreferences', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    return { preferences: { ...(this.preferences.get(username) ?? {}) } };
+  }
+  async savePreferences({ zaloUserId, username, fields }) {
+    this.#record('savePreferences', { zaloUserId, username, fields });
+    this.#guard(zaloUserId, username, { write: true });
+    const next = { ...(this.preferences.get(username) ?? {}), ...fields };
+    this.preferences.set(username, next);
+    return { preferences: { ...next } };
+  }
+
+  async resetPreferences({ zaloUserId, username }) {
+    this.#record('resetPreferences', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    this.preferences.set(username, {});
+    return { ok: true };
+  }
+
+  async getAiStatus({ zaloUserId, username }) {
+    this.#record('getAiStatus', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    const ai = this.ai.get(username) ?? { configured: false, shared: true };
+    // Deliberately no used/limit: per-user usage is not available.
+    return { configured: Boolean(ai.configured), shared: ai.shared !== false };
+  }
+  async deleteAiKey({ zaloUserId, username }) {
+    this.#record('deleteAiKey', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    this.ai.set(username, { configured: false, shared: true });
+    return { ok: true };
+  }
+
+  async getGoldDate({ zaloUserId, username }) {
+    this.#record('getGoldDate', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    return { date: this.goldDate.get(username) ?? null };
+  }
+  async saveGoldDate({ zaloUserId, username, date }) {
+    this.#record('saveGoldDate', { zaloUserId, username, date });
+    this.#guard(zaloUserId, username, { write: true });
+    this.goldDate.set(username, date);
+    return { date };
+  }
+  async resetGoldDate({ zaloUserId, username }) {
+    this.#record('resetGoldDate', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    this.goldDate.set(username, null);
+    return { ok: true };
+  }
+
+  async getDns({ zaloUserId, username }) {
+    this.#record('getDns', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    return { dnsUrl: this.dns.get(username) ?? null };
+  }
+  async rotateDns({ zaloUserId, username }) {
+    this.#record('rotateDns', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    const dnsUrl = `https://caidat.xyz/profiles/UID_DEMO/HASH_DEMO_${++this.seq}.mobileconfig`;
+    this.dns.set(username, dnsUrl);
+    return { dnsUrl };
+  }
+
+  async getMusic({ zaloUserId, username }) {
+    this.#record('getMusic', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    return { ...(this.music.get(username) ?? { fx_enabled: false, audio_mode: 'auto', preset: null }) };
+  }
+  async saveMusic({ zaloUserId, username, fields }) {
+    this.#record('saveMusic', { zaloUserId, username, fields });
+    this.#guard(zaloUserId, username, { write: true });
+    const next = { ...(this.music.get(username) ?? { fx_enabled: false, audio_mode: 'auto', preset: null }), ...fields };
+    this.music.set(username, next);
+    return { music: { ...next } };
+  }
+
+  async getBonusApps({ zaloUserId, username }) {
+    this.#record('getBonusApps', { zaloUserId, username });
+    this.#guard(zaloUserId, username);
+    return { apps: { youtube: null, spotify: null, soundcloud: null, wink: null, duolingo: null, ...(this.bonusApps.get(username) ?? {}) } };
+  }
+  async setBonusApp({ zaloUserId, username, app, enabled }) {
+    this.#record('setBonusApp', { zaloUserId, username, app, enabled });
+    this.#guard(zaloUserId, username, { write: true });
+    const apps = { youtube: null, spotify: null, soundcloud: null, wink: null, duolingo: null, ...(this.bonusApps.get(username) ?? {}) };
+    apps[app] = enabled;
+    this.bonusApps.set(username, apps);
+    return { apps: { ...apps } };
+  }
+}
+
+export const MANAGEMENT_METHODS = [
+  'checkPermission', 'getAccount', 'listNotes', 'createNote', 'updateNote',
+  'deleteNote', 'setPinned', 'deletePinned', 'listFrames', 'uploadFrame',
+  'uploadFramePreview', 'updateFrame', 'deleteFrame', 'getPreferences',
+  'savePreferences', 'resetPreferences', 'getAiStatus', 'deleteAiKey',
+  'getGoldDate', 'saveGoldDate', 'resetGoldDate', 'getDns', 'rotateDns',
+  'getMusic', 'saveMusic', 'getBonusApps', 'setBonusApp',
+];
+const MANAGEMENT_WRITES = new Set([
+  'createNote', 'updateNote', 'deleteNote', 'setPinned', 'deletePinned',
+  'uploadFrame', 'uploadFramePreview', 'updateFrame', 'deleteFrame',
+  'savePreferences', 'resetPreferences', 'deleteAiKey', 'saveGoldDate',
+  'resetGoldDate', 'rotateDns', 'saveMusic', 'setBonusApp',
+]);
+
+/**
+ * HTTP management backend: POST {BOT_BACKEND_URL}/api/bot/management
+ * { method, params } with the signed bot-token contract
+ * (docs/INTEGRATION.md). Write failures with unknown outcome map to
+ * ManagementBackendError AMBIGUOUS ("Cần kiểm tra", never auto-retried);
+ * the backend decides permission/expiry and never returns raw provider
+ * codes or secrets.
+ */
+export class HttpManagementBackend {
+  constructor({ baseUrl, token, client, fetchImpl, timeoutMs, now, nonceFn } = {}) {
+    this.client = client ?? new BotHttpClient({ baseUrl, token, fetchImpl, timeoutMs, now, nonceFn });
+    for (const method of MANAGEMENT_METHODS) {
+      this[method] = (params = {}) => this.#call(method, params);
+    }
+  }
+
+  async #call(method, params) {
+    try {
+      return await this.client.post('management', { method, params },
+        { ambiguousOnFailure: MANAGEMENT_WRITES.has(method) });
+    } catch (e) {
+      if (e instanceof BotHttpError) throw new ManagementBackendError(e.code, e.message);
+      throw e;
+    }
+  }
+}

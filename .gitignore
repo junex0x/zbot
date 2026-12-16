@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+# Zalo session + local state live on the phone only, never in Git
+session/
+*.session.json
+data/
+*.lock
+logs/
+*.log
+# QR login image + session credentials: phone only, never in Git
+qr.png
+session.json
+*.tmp

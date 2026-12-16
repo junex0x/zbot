@@ -1,0 +1,18 @@
+{
+  "description": "Locket Studio personal Zalo bot service (Termux, outbound-only polling; mock mode by default)",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "locket-zalo-bot",
+  "private": true,
+  "scripts": {
+    "start": "node service/index.mjs",
+    "test": "node --test tests/*.test.mjs service/test/*.test.mjs",
+    "check": "for f in $(find service tests -name '*.mjs' | sort); do node --check \"$f\" || exit 1; done; echo 'node --check: OK'"
+  },
+  "type": "module",
+  "version": "0.1.0",
+  "dependencies": {
+    "zca-js": "2.4.0"
+  }
+}

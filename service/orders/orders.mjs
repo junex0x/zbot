@@ -1,0 +1,45 @@
+// Bot-side order records (source=Zalo). The backend remains authoritative for
+// issuance; these records make repeat messages / restarts / offline gaps safe.
+import { createHash } from 'node:crypto';
+
+export const ORDER_STATUS_LABELS = {
+  pending: 'Chờ xử lý', pending_approval: 'Chờ duyệt', processing: 'Đang kích hoạt',
+  review: 'Cần kiểm tra', completed: 'Hoàn tất', failed: 'Không thành công',
+  cancelled: 'Đã hủy', expired: 'Đã hết hạn',
+};
+
+export function idempotencyKeyFor({ zaloUserId, username, packageCode, clientRequestId }) {
+  return createHash('sha256')
+    .update(`zalo:${zaloUserId}:${username}:${packageCode}:${clientRequestId}`)
+    .digest('hex');
+}
+
+export class OrderBook {
+  constructor(store) { this.store = store; }
+  byIdempotencyKey(key) {
+    return this.store.all('orders').find((o) => o.idempotencyKey === key) ?? null;
+  }
+  byId(id) { return this.store.get('orders', id); }
+  forUser(zaloUserId) {
+    return this.store.all('orders')
+      .filter((o) => o.zaloUserId === zaloUserId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  /** Create-or-return-existing: the core no-duplicate-order primitive. */
+  claim(record) {
+    const existing = this.byIdempotencyKey(record.idempotencyKey);
+    if (existing) return { order: existing, created: false };
+    this.store.put('orders', record.id, record);
+    return { order: record, created: true };
+  }
+  update(order, patch) {
+    const next = { ...order, ...patch, updatedAt: new Date().toISOString() };
+    this.store.put('orders', order.id, next);
+    return next;
+  }
+  hasPendingForUsername(username) {
+    return this.store.all('orders').some(
+      (o) => o.username === username
+        && ['pending', 'pending_approval', 'processing', 'review'].includes(o.status));
+  }
+}

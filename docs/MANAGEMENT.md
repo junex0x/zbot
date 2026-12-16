@@ -1,0 +1,113 @@
+# Quản lý Locket trong bot Zalo (module management)
+
+Xây local với mock, 16/12/2026. Không push, không gọi API live/Supabase,
+không đăng nhập Zalo, không gửi tin thật. Nguồn sự thật: `docs/SURVEY.md`
+(bảng ánh xạ §3), contract verified 29 operation (2026-12-03), connector
+Caidat, `api-reference.json` (hướng dẫn Gold).
+
+## File
+
+| File | Nội dung |
+|---|---|
+| `service/src/management/handler.mjs` | Máy trạng thái hội thoại xác định (không AI quyết định gọi API), tiếng Việt có dấu |
+| `service/src/management/backend-client.mjs` | Interface `BackendClient` quản lý + `MockManagementBackend` đúng hình contract, có lỗi quota/body quá nặng/ảnh sai/mơ hồ |
+| `service/src/management/validate.mjs` | Kiểm tra ghi chú/ngày/preferences/PNG khung/URL đính kèm (chống SSRF) |
+| `service/src/management/guide.mjs` | Hướng dẫn Gold nguyên văn từ `api-reference.json`; Android = thiếu, không bịa |
+| `service/src/management/index.mjs` | Export gộp |
+| `service/test/management.test.mjs` | 25 test `node:test` với mock |
+
+Module nằm ở `service/src/management/` + `service/test/`; `npm test` ở gốc
+chạy cả test core + management + HTTP/adapter/wiring.
+
+## Điểm nối với core (đã nối 16/12/2026)
+
+1. Menu chính mục "3. Quản lý Locket của tôi" → đã liên kết thì
+   `await mgmt.start(zaloUserId)`; chưa liên kết thì luồng liên kết bằng mã
+   truy cập của core. Màn chọn của management có liên kết thêm/hủy liên kết
+   qua callback về core.
+2. Mỗi sự kiện tin riêng → `const r = await mgmt.handle(event)` trước khi
+   vào engine; `r === null` nghĩa là không thuộc bước quản lý, core xử lý
+   tiếp (kể cả "menu"); mảng chuỗi là các tin gửi theo thứ tự.
+3. `linksFor(zaloUserId)` lấy từ store `links` của core.
+4. Config dùng chung: `customerSiteUrl`, `sessionTtlMs`,
+   `personalizationGroups` (khóa mở rộng: `account, notes, frames, widget,
+   reaction, streak, goldDate, ai, dns, music, bonus, guide, unsupported`;
+   chỉ `false` tường minh mới tắt — core hiện chỉ khai 5 khóa cũ),
+   `managementGuide` (gán `DEFAULT_MANAGEMENT_GUIDE`), `attachmentHosts`
+   (danh sách host file Zalo được phép tải).
+5. Adapter đã surfacing `event.attachment = {url, fileName?, size?}` và
+   `downloader({url, maxBytes})` (`service/adapter/downloader.mjs`) tải
+   https có trần dung lượng, không redirect tới host ngoài allowlist, chặn
+   IP riêng/DNS rebinding. Module kiểm tra SSRF trước khi gọi downloader.
+6. Backend thật: `HttpManagementBackend` trong `backend-client.mjs` gọi
+   `POST {BOT_BACKEND_URL}/api/bot/management {method, params}` theo hợp
+   đồng ký HMAC (`docs/INTEGRATION.md`); điện thoại không giữ master key.
+   Backend quyết quyền + hết hạn, gọi provider, dịch lỗi sang tiếng Việt,
+   không trả mã lỗi thô/bí mật.
+7. Phiên quản lý giữ trong bộ nhớ tiến trình (không ghi store) để byte ảnh
+   tải lên không bị lưu bền; hết hạn theo `sessionTtlMs`, hủy/xong là xóa.
+
+## Bảng ánh xạ tính năng → trạng thái
+
+| Tính năng | Operation | Trạng thái trong bot |
+|---|---|---|
+| Chọn username đã liên kết → website / trong bot / hướng dẫn Gold | — | Đã tích hợp; luôn hiện username đang quản lý |
+| Thông tin tài khoản (gói, trạng thái, kích hoạt/hạn Gold giờ VN, hạn web, đếm ghi chú/khung, quyền) | `account.get` | Đã tích hợp |
+| Ghi chú: xem/thêm/sửa/xóa (xác nhận)/ghim/bỏ ghim; tối đa 20, 46 ký tự (đếm UTF-16 thận trọng, báo rõ emoji/dấu có thể tính hơn 1) | `notes.*`, `pinned.*` | Đã tích hợp. Hiệu ứng/màu + xóa tất cả: không hỗ trợ trong bot, giải thích rõ |
+| Khung Photobooth: xem/thêm/đổi tên/xóa (xác nhận)/ảnh xem trước riêng | `frames.*` | Đã tích hợp. Chỉ JSON base64; kiểm tra PNG đúng 1080×1080, alpha thật (palette bị từ chối), body ~8,5 KB; sai là báo đúng chỗ cần sửa, không tự thu nhỏ/mangle. Hạn mức 16 vs 40 chưa chốt — bot nói rõ và báo đúng lỗi đầy từ hệ thống |
+| Widget: mode/theme/sinh nhật/ngày yêu/sự kiện riêng/Tết/kiểu đếm; đặt lại tất cả (xác nhận, cảnh báo xóa cả Reaction/Streak) | `preferences.get/save/reset` | Đã tích hợp; đọc hiện tại trước, chỉ gửi trường được chọn, đọc lại xác nhận |
+| Reaction preset | `preferences.save {reaction_preset}` | Đã tích hợp preset có tên; emoji tùy chỉnh 4–6 chỉ trên website, giải thích rõ |
+| Streak | `preferences.save {streak_style}` | Chỉ kiểu hiển thị; nói rõ không đọc/ghi được số ngày streak |
+| Ngày tham gia Gold: xem/đổi/xóa, mẫu ngày/tháng/năm, năm 1970–2100 | `gold.get/save/reset` | Đã tích hợp; phân biệt với hạn gói |
+| AI: trạng thái, xóa khóa (xác nhận) | `ai.get`, `ai.delete` | Đã tích hợp. Gắn/đổi khóa chỉ trên website đã đăng nhập (link không chứa bí mật), không nhận khóa qua chat; không báo lượt dùng cá nhân (chỉ hạn mức chung theo khóa) |
+| DNS: xem link, đổi link (xác nhận) | `dns.get`, `dns.rotate` | Đã tích hợp; chỉ chủ đã xác minh trong chat riêng, không ghi log link; cảnh báo thật lòng rotate chưa xác minh vô hiệu hồ sơ đã cài. Xóa/thu hồi hẳn: nhà cung cấp không có, giải thích rõ |
+| Đĩa nhạc: hiệu ứng/chế độ âm thanh/bản nhạc có sẵn | Ngoài contract (Tier C, chỉ có code) | Chỉnh cài đặt + đọc lại xác nhận, ghi rõ chưa xác minh chính thức. Tải ảnh đĩa/file âm thanh: không hỗ trợ trong bot, giải thích rõ, không hứa hiển thị trong Locket |
+| Ứng dụng tặng kèm (YouTube/Spotify/SoundCloud/Wink/Duolingo) | Ngoài contract (Tier C) | Xem/bật/tắt (xác nhận) + đọc lại, ghi rõ chưa xác minh; trạng thái không rõ hiện "Chưa có số liệu" |
+| Hướng dẫn cài Gold iPhone/iPad + xử lý sự cố + AI HD | `api-reference.json` guides | Nguyên văn qua config. Android: **thiếu nội dung đã duyệt** — bot nói rõ và chuyển hỗ trợ, không bịa bước/DNS/link |
+| Ví/nạp tiền/gói đại lý, `/fun/*`, API admin | — | Không đưa vào menu khách |
+
+## Quy tắc đã ép trong code
+
+- Kiểm tra quyền + hết hạn qua backend trước **mọi** thao tác; hết hạn vẫn
+  xem được thông tin/lịch sử, ghi bị chặn kèm giải thích.
+- Đọc tươi trước khi sửa; chỉ gửi đúng trường khách chọn (test khẳng định
+  payload); web/bot đồng bộ qua cùng backend.
+- Xác nhận cho xóa/đặt lại/đổi DNS/xóa khóa AI/bật-tắt ứng dụng tặng kèm.
+- Chỉ báo "đã lưu" sau khi backend xác nhận (+ đọc lại với
+  preferences/nhạc/ứng dụng/ngày Gold); timeout/mơ hồ → "Cần kiểm tra",
+  không tự gửi lại.
+- Không bí mật trong log/phản hồi kỹ thuật; link DNS không vào log; khóa AI
+  không bao giờ hỏi qua chat; lỗi provider không lộ mã thô.
+- File tải lên: chỉ URL đính kèm từ adapter, https + allowlist host + chặn
+  IP riêng, trần 8 MB khi tải, kiểm tra magic bytes, không thực thi, byte
+  chỉ giữ trong phiên bộ nhớ rồi xóa; không tải URL khách tự gõ.
+
+## Kiểm thử
+
+`npm test` — gồm 25 test management (mock):
+luồng vào/chọn username, thông tin tài khoản, tắt nhóm theo config, ghi chú
+CRUD/ghim/giới hạn 20 + 46/xác nhận xóa, khung kiểm tra 1080/alpha/palette/
+quá nặng + luồng tải/xem trước/đổi tên/xóa + SSRF + quota đầy, Widget/
+Reaction/Streak chỉ-gửi-trường-được-chọn + đọc lại, ngày hợp lệ/không hợp
+lệ, AI không số cá nhân + xóa có xác nhận, ngày Gold, DNS + cảnh báo rotate
++ không log link, đĩa nhạc/ứng dụng tặng kèm Tier C + phần không hỗ trợ,
+hướng dẫn iPhone nguyên văn + Android thiếu, chặn username của khách khác,
+gói hết hạn, ghi mơ hồ "Cần kiểm tra" không gửi lại, không báo lưu khi lỗi,
+không bí mật trong log, bỏ qua tin nhóm, phiên hết hạn chặn xác nhận cũ.
+Toàn bộ bộ test (core + management + HTTP + adapter + wiring) đậu bằng
+`npm test`.
+
+## NOT TESTED / blocker
+
+- Adapter `zca-js` 2.4.0 đã nối code nhưng chưa đăng nhập/gửi tin thật;
+  host file đính kèm thật + giới hạn file Zalo chưa kiểm chứng trên máy.
+- `HttpManagementBackend` đã cài theo hợp đồng; backend phía web khách xây
+  song song, chưa đối chiếu live.
+- Chưa xác minh: hạn mức khung 16 vs 40, body 8,5 KB hiện tại, đơn vị đếm
+  46 ký tự, rotate DNS có vô hiệu hồ sơ đã cài, biểu diễn hạn vĩnh viễn,
+  schema `ai.test`, đĩa nhạc/ứng dụng tặng kèm với provider thật.
+- Hướng dẫn Android vẫn thiếu nội dung đã duyệt.
+- Ảnh khách gửi qua Zalo thường không đạt 1080×1080/alpha/dung lượng —
+  bot báo đúng chỗ sửa; có cho phép bước chuyển đổi ảnh phía server hay
+  không cần chủ web duyệt (hiện không tự sửa ảnh).
+- Chưa kiểm trên điện thoại/Termux thật, chưa kiểm cảm giác hội thoại dài.

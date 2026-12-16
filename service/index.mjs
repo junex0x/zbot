@@ -1,0 +1,203 @@
+// Service wiring. Mock mode is the default when backend env is absent:
+// no Zalo login, no real messages, in-memory mocks everywhere.
+// Real mode (Termux on the owner's phone, outbound-only):
+//   BOT_MODE=zca            real zca-js adapter (QR via admin channel)
+//   BOT_BACKEND_URL         customer-web bot API base (signed contract)
+//   BOT_ADMIN_URL           admin Worker queue base (Bearer contract)
+//   ZALO_BOT_TOKEN          scoped bot token (phone only, never logged)
+// Provider/master keys never reach the phone.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadConfig } from './config/config.mjs';
+import { FileStore, MemoryStore } from './store/store.mjs';
+import { MockAdapter, PerUserQueue, acquireLock, createAttachmentDownloader } from './adapter/adapter.mjs';
+import { ZcaJsAdapter } from './adapter/zca.mjs';
+import { MockBackend, HttpBackendClient } from './business/backend.mjs';
+import { ConversationEngine } from './conversation/engine.mjs';
+import { NotificationQueue } from './notifications/notifications.mjs';
+import { MockQueueClient, HttpQueueClient, Poller, StatusReporter } from './polling/poller.mjs';
+import { ManagementHandler } from './src/management/handler.mjs';
+import { MockManagementBackend, HttpManagementBackend } from './src/management/backend-client.mjs';
+import { createLogger } from './util.mjs';
+
+export function createBot({
+  config: configOverrides = {}, store, adapter, backend, queueClient, logger,
+  now, sleepFn, pollAttempts, pollDelayMs,
+  management, managementBackend, downloader,
+} = {}) {
+  // One shared config object for engine + management + notifications;
+  // config_sync replaces it everywhere at once (see Poller.onConfigSync).
+  const holder = { config: loadConfig(configOverrides) };
+  const theStore = store ?? new MemoryStore();
+  const theAdapter = adapter ?? new MockAdapter();
+  const theBackend = backend ?? new MockBackend();
+  const theLogger = logger ?? createLogger();
+  const notifications = new NotificationQueue({
+    store: theStore, config: holder.config, adapter: theAdapter, logger: theLogger, now,
+  });
+  const engine = new ConversationEngine({
+    store: theStore, config: holder.config, backend: theBackend, notifications,
+    logger: theLogger, now, sleepFn, pollAttempts, pollDelayMs,
+  });
+
+  // Management module: menu item 3 + in-bot personalization. Backend is the
+  // HTTP management client when the core backend is HTTP, otherwise a mock
+  // whose ownership follows the core store links (links are only created
+  // after verification, so mock permission mirrors reality).
+  let theManagementBackend = managementBackend ?? null;
+  let syncOwners = null;
+  if (!management && !theManagementBackend) {
+    if (theBackend instanceof HttpBackendClient) {
+      theManagementBackend = new HttpManagementBackend({ client: theBackend.client });
+    } else {
+      theManagementBackend = new MockManagementBackend();
+      syncOwners = (zaloUserId) => theManagementBackend.syncOwnersForUser(
+        zaloUserId, engine.linksFor(zaloUserId).map((l) => l.username));
+    }
+  }
+  const theDownloader = downloader ?? createAttachmentDownloader({
+    allowedHosts: () => holder.config.attachmentHosts ?? [],
+  });
+  const theManagement = management ?? new ManagementHandler({
+    backend: theManagementBackend,
+    config: holder.config,
+    linksFor: (zaloUserId) => engine.linksFor(zaloUserId),
+    logger: theLogger,
+    now,
+    downloader: theDownloader,
+    onLinkMore: (zaloUserId) => engine.startLink(zaloUserId),
+    onUnlink: (zaloUserId, username) => engine.startUnlink(zaloUserId, username),
+  });
+  engine.management = theManagement;
+  engine.syncManagementOwners = syncOwners;
+
+  const status = new StatusReporter({ adapter: theAdapter, notifications, now });
+  const poller = new Poller({
+    store: theStore, queueClient: queueClient ?? new MockQueueClient(),
+    adapter: theAdapter, engine, notifications, status, logger: theLogger, now,
+    management: theManagement,
+    onConfigSync: (next) => { holder.config = next; },
+  });
+  const perUser = new PerUserQueue();
+
+  /** Inbound private message -> ordered handling -> replies via adapter.
+   * Routing (pause/takeover/management-first/menu fallthrough) lives in
+   * ConversationEngine.handle so direct engine calls behave identically. */
+  async function handleEvent(event) {
+    return perUser.run(event.zaloUserId, async () => {
+      status.markEvent();
+      const replies = await engine.handle(event);
+      for (const text of replies) await theAdapter.sendText(event.zaloUserId, text);
+      await notifications.flush().catch(() => {}); // notification failure never breaks chat/orders
+      return replies;
+    });
+  }
+  theAdapter.onMessage(handleEvent);
+  theAdapter.onStateChange((state) => {
+    if (state === 'lost' || state === 'needs-relogin') {
+      notifications.enqueue('disconnect', { status: state });
+    }
+  });
+
+  return {
+    get config() { return holder.config; },
+    store: theStore, adapter: theAdapter, backend: theBackend,
+    management: theManagement, managementBackend: theManagementBackend,
+    downloader: theDownloader,
+    engine, notifications, poller, status, handleEvent, logger: theLogger,
+  };
+}
+
+/** Minimal .env reader (values on the phone only, never logged).
+ * Existing process env wins. */
+export function loadDotEnv(path = '.env', env = process.env) {
+  if (!existsSync(path)) return;
+  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (!match || line.trimStart().startsWith('#')) continue;
+    const [, name, raw] = match;
+    if (env[name] !== undefined) continue;
+    env[name] = raw.replace(/^(['"])(.*)\1$/, '$2');
+  }
+}
+
+export function configOverridesFromEnv(env = process.env) {
+  const overrides = {};
+  if (env.CUSTOMER_SITE_URL) overrides.customerSiteUrl = env.CUSTOMER_SITE_URL;
+  if (env.ADMIN_CONTACT_URL) overrides.adminContactUrl = env.ADMIN_CONTACT_URL;
+  if (env.NOTIFICATION_RECIPIENT_ID) overrides.notificationRecipientId = env.NOTIFICATION_RECIPIENT_ID;
+  if (env.ATTACHMENT_HOSTS) {
+    overrides.attachmentHosts = env.ATTACHMENT_HOSTS.split(',').map((h) => h.trim()).filter(Boolean);
+  }
+  if (env.SESSION_TTL_MS && Number(env.SESSION_TTL_MS) > 0) {
+    overrides.sessionTtlMs = Number(env.SESSION_TTL_MS);
+  }
+  return overrides;
+}
+
+async function main() {
+  loadDotEnv(process.env.BOT_ENV_FILE ?? '.env');
+  const env = process.env;
+  const mode = env.BOT_MODE ?? 'mock';
+  const dataDir = env.BOT_DATA_DIR ?? './data';
+  const sessionDir = env.ZALO_SESSION_DIR ?? './session';
+  const token = env.ZALO_BOT_TOKEN || '';
+  const backendUrl = env.BOT_BACKEND_URL || '';
+  const adminUrl = env.BOT_ADMIN_URL || '';
+
+  // Mock mode when env is absent: existing local behavior, no network.
+  const backend = backendUrl && token
+    ? new HttpBackendClient({ baseUrl: backendUrl, token })
+    : new MockBackend();
+  const queueClient = adminUrl && token
+    ? new HttpQueueClient({ baseUrl: adminUrl, token })
+    : new MockQueueClient();
+  if ((backendUrl || adminUrl) && !token) {
+    console.error('Thiếu ZALO_BOT_TOKEN nên backend/hàng đợi vẫn chạy mock.');
+  }
+
+  let lock = null;
+  let adapter;
+  if (mode === 'zca') {
+    adapter = new ZcaJsAdapter({ sessionDir, logger: createLogger() });
+  } else {
+    lock = acquireLock(sessionDir);
+    if (!lock) { console.error('Đã có một tiến trình bot đang chạy (khóa listener). Dừng.'); process.exit(1); }
+    adapter = new MockAdapter();
+  }
+
+  const bot = createBot({
+    config: configOverridesFromEnv(env),
+    store: new FileStore(join(dataDir, 'bot-state.json')),
+    adapter, backend, queueClient,
+  });
+  console.log(`Locket Zalo bot chạy ở chế độ ${mode}. Poll hàng đợi ra ngoài, không mở cổng vào.`);
+  if (mode === 'mock') console.log('Chế độ mock: không đăng nhập Zalo, không gửi tin thật.');
+  if (backend instanceof MockBackend) console.log('Backend: mock (chưa cấu hình BOT_BACKEND_URL/ZALO_BOT_TOKEN).');
+  if (queueClient instanceof MockQueueClient) console.log('Hàng đợi admin: mock (chưa cấu hình BOT_ADMIN_URL/ZALO_BOT_TOKEN).');
+
+  if (mode === 'zca') {
+    const { connected, needsQr } = await adapter.connect();
+    console.log(connected
+      ? 'Đã kết nối Zalo bằng phiên đã lưu.'
+      : 'Chưa có phiên Zalo: vào admin bấm yêu cầu QR để đăng nhập.');
+    if (needsQr) bot.status.lastError = 'needs-relogin';
+  }
+
+  const pollMs = Number(env.POLL_INTERVAL_MS ?? 15000);
+  const heartbeatMs = Number(env.HEARTBEAT_INTERVAL_MS ?? 30000);
+  const tick = async () => { await bot.poller.pollOnce(); await bot.notifications.flush().catch(() => {}); };
+  await tick();
+  setInterval(tick, pollMs);
+  setInterval(() => bot.poller.heartbeat(), heartbeatMs);
+  await bot.poller.heartbeat();
+  process.on('SIGINT', () => {
+    adapter.disconnect?.().catch(() => {});
+    lock?.release();
+    process.exit(0);
+  });
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((err) => { console.error(err.message); process.exit(1); });
+}

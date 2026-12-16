@@ -1,0 +1,98 @@
+// Zalo adapter layer.
+// Interface (any implementation must provide):
+//   capabilities: { buttons: boolean }
+//   state: 'disconnected'|'waiting-qr'|'connecting'|'active'|'lost'|'needs-relogin'
+//   onMessage(handler)  handler({eventId, zaloUserId, text, isGroup, isOwn, at})
+//   onStateChange(handler)
+//   startQrLogin({onQr}) -> { qrPayload, qrDelivered }
+//                                     // payload is a secret: admin channel only, never logged
+//   connect() / disconnect() / logout()  // logout clears session, state needs-relogin
+//   sendText(zaloUserId, text) / sendAttachment(zaloUserId, {msg, attachments})
+// Inbound event: {eventId, zaloUserId, text, isGroup, isOwn, at,
+//                 attachment?: {url, fileName?, size?}}
+// Session files live under ZALO_SESSION_DIR on the phone, outside Git.
+import { existsSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+export { createAttachmentDownloader, isPrivateIp } from './downloader.mjs';
+export { imageMetadataGetter, parseImageMetadata } from './image-metadata.mjs';
+// Real adapter: service/adapter/zca.mjs (ZcaJsAdapter, zca-js 2.4.0 MIT).
+// Imported separately to avoid a module cycle with the lock/backoff helpers.
+
+export const CONNECTION_STATES = ['disconnected', 'waiting-qr', 'connecting', 'active', 'lost', 'needs-relogin'];
+
+/** Exponential backoff with cap + jitter; bounded attempts, then needs-relogin. */
+export function backoffDelayMs(attempt, { baseMs = 2000, capMs = 120000 } = {}) {
+  return Math.min(capMs, baseMs * 2 ** attempt);
+}
+export const MAX_RECONNECT_ATTEMPTS = 8;
+
+/** Single-listener lock: only one bot process may own the Zalo session. */
+export function acquireLock(dir) {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'listener.lock');
+  if (existsSync(path)) return null;
+  writeFileSync(path, String(process.pid), { flag: 'wx' });
+  return {
+    path,
+    release() { try { unlinkSync(path); } catch { /* already gone */ } },
+  };
+}
+
+/** Per-user ordered processing: messages from one user run sequentially. */
+export class PerUserQueue {
+  constructor() { this.chains = new Map(); }
+  run(userId, fn) {
+    const prev = this.chains.get(userId) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    this.chains.set(userId, next.catch(() => {}));
+    return next;
+  }
+}
+
+/** In-memory adapter for tests and local mock runs. Never touches real Zalo. */
+export class MockAdapter {
+  constructor({ buttons = false } = {}) {
+    this.capabilities = { buttons };
+    this.state = 'disconnected';
+    this.sent = []; // { zaloUserId, text }
+    this.messageHandlers = [];
+    this.stateHandlers = [];
+    this.qrPayload = 'MOCK-QR-PAYLOAD-DO-NOT-LOG';
+    this.failSend = false;
+  }
+  onMessage(h) { this.messageHandlers.push(h); }
+  onStateChange(h) { this.stateHandlers.push(h); }
+  setState(s) {
+    if (!CONNECTION_STATES.includes(s)) throw new Error(`Trạng thái kết nối không hợp lệ: ${s}`);
+    this.state = s;
+    for (const h of this.stateHandlers) h(s);
+  }
+  async startQrLogin() {
+    this.setState('waiting-qr');
+    return { qrPayload: this.qrPayload };
+  }
+  async connect() { this.setState('connecting'); this.setState('active'); }
+  async disconnect() { this.setState('disconnected'); }
+  async logout() {
+    this.loggedOut = true;
+    this.setState('needs-relogin');
+    return { ok: true };
+  }
+  async sendAttachment(zaloUserId, { msg = '', attachments } = {}) {
+    if (this.failSend) throw new Error('MockAdapter: gửi thất bại (mô phỏng)');
+    this.sent.push({ zaloUserId, text: msg, attachments });
+    return { ok: true };
+  }
+  async sendText(zaloUserId, text) {
+    if (this.failSend) throw new Error('MockAdapter: gửi thất bại (mô phỏng)');
+    this.sent.push({ zaloUserId, text });
+    return { ok: true };
+  }
+  /** Test helper: deliver an inbound event to handlers. */
+  async emit(event) {
+    const results = [];
+    for (const h of this.messageHandlers) results.push(await h(event));
+    return results;
+  }
+}

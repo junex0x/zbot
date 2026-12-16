@@ -1,0 +1,90 @@
+// Owner notifications: queued, bounded retry, never blocks/fails orders.
+// Recipient is config.notificationRecipientId (verified owner Zalo ID),
+// independent from config.adminContactUrl shown to customers.
+import { newId, formatVnd, formatTimeVN } from '../util.mjs';
+
+export const NOTIFICATION_EVENTS = [
+  'webOrder', 'zaloOrder', 'pending', 'verifiedPayment',
+  'activationSuccess', 'activationFailure', 'supportRequest', 'disconnect',
+];
+
+const TITLES = {
+  webOrder: 'Đơn mới từ website', zaloOrder: 'Đơn mới từ Zalo', pending: 'Đơn đang chờ xử lý',
+  verifiedPayment: 'Thanh toán đã xác minh', activationSuccess: 'Kích hoạt thành công',
+  activationFailure: 'Kích hoạt cần kiểm tra', supportRequest: 'Khách cần hỗ trợ',
+  disconnect: 'Bot mất kết nối Zalo',
+};
+
+export class NotificationQueue {
+  constructor({ store, config, adapter, logger, now = () => Date.now(), maxAttempts = 5 }) {
+    this.store = store; this.config = config; this.adapter = adapter;
+    this.logger = logger; this.now = now; this.maxAttempts = maxAttempts;
+  }
+
+  /** Enqueue if enabled. Never throws into the caller's transaction. */
+  enqueue(eventType, payload = {}) {
+    try {
+      if (!this.config.toggles.notifications) return null;
+      if (this.config.notificationEvents[eventType] === false) return null;
+      if (!this.config.notificationRecipientId) return null;
+      const item = {
+        id: newId('ntf'), eventType,
+        // Only safe fields; secrets are stripped by construction.
+        payload: {
+          orderCode: payload.orderCode ?? null, source: payload.source ?? null,
+          username: payload.username ?? null, packageCode: payload.packageCode ?? null,
+          amount: payload.amount ?? null, status: payload.status ?? null,
+          supportId: payload.supportId ?? null,
+        },
+        status: 'queued', attempts: 0,
+        createdAt: new Date(this.now()).toISOString(), updatedAt: new Date(this.now()).toISOString(),
+      };
+      this.store.put('notifications', item.id, item);
+      return item;
+    } catch (err) {
+      this.logger?.warn('Không xếp được thông báo cho chủ', { eventType });
+      return null;
+    }
+  }
+
+  render(item) {
+    const p = item.payload;
+    const lines = [`[${TITLES[item.eventType] ?? item.eventType}]`];
+    if (p.orderCode) lines.push(`Mã đơn: ${p.orderCode}`);
+    if (p.source) lines.push(`Nguồn: ${p.source}`);
+    if (p.username) lines.push(`Username: ${p.username}`);
+    if (p.packageCode) lines.push(`Gói: ${p.packageCode}`);
+    if (p.amount !== null && p.amount !== undefined) lines.push(`Số tiền: ${formatVnd(p.amount)}`);
+    if (p.status) lines.push(`Trạng thái: ${p.status}`);
+    if (p.supportId) lines.push(`Mã hỗ trợ: ${p.supportId}`);
+    lines.push(`Thời gian: ${formatTimeVN(item.createdAt)}`);
+    if (this.config.adminSiteUrl) lines.push(`Admin: ${this.config.adminSiteUrl}`);
+    return lines.join('\n');
+  }
+
+  /** Attempt delivery of queued items. Failures stay queued until maxAttempts. */
+  async flush() {
+    let sent = 0;
+    for (const item of this.store.all('notifications')) {
+      if (item.status !== 'queued') continue;
+      try {
+        await this.adapter.sendText(this.config.notificationRecipientId, this.render(item));
+        item.status = 'sent'; item.attempts += 1;
+        item.updatedAt = new Date(this.now()).toISOString();
+        this.store.put('notifications', item.id, item);
+        sent += 1;
+      } catch {
+        item.attempts += 1;
+        item.updatedAt = new Date(this.now()).toISOString();
+        if (item.attempts >= this.maxAttempts) item.status = 'failed';
+        this.store.put('notifications', item.id, item);
+        this.logger?.warn('Gửi thông báo cho chủ thất bại, sẽ thử lại', { id: item.id, attempts: item.attempts });
+      }
+    }
+    return sent;
+  }
+
+  pendingCount() {
+    return this.store.all('notifications').filter((n) => n.status === 'queued').length;
+  }
+}
