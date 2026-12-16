@@ -102,7 +102,11 @@ export class ManagementHandler {
     let perm;
     try {
       perm = await this.backend.checkPermission({ zaloUserId: userId, username, action: write ? 'write' : 'view' });
-    } catch { return { error: 'Chưa kiểm tra được quyền quản lý lúc này. Bạn thử lại sau; bot chưa thực hiện thay đổi.' }; }
+    } catch (err) {
+      this.logger?.warn?.('Kiểm tra quyền quản lý thất bại',
+        { username, error: String(err?.code ?? err?.message ?? err).slice(0, 200) });
+      return { error: 'Chưa kiểm tra được quyền quản lý lúc này. Bạn thử lại sau; bot chưa thực hiện thay đổi.' };
+    }
     if (!perm.allowed) {
       return { error: `Bạn cần xác minh quyền quản lý username ${username} trước khi tiếp tục.` };
     }
