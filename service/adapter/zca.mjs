@@ -19,8 +19,11 @@ import { imageMetadataGetter } from './image-metadata.mjs';
 export const ZCA_JS_VERSION = '2.4.0';
 export const ZCA_JS_LICENSE = 'MIT';
 
-const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
-  + '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+// Must match zca-js's own default: Zalo's login page does not serve an API
+// login version to the mobile Chrome UA (verified live 2026-12-16:
+// "Cannot get API login version"), while the desktop Firefox UA works.
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) '
+  + 'Gecko/20100101 Firefox/133.0';
 
 /** Extract {url, fileName?, size?} from a zca attachment content object. */
 export function extractAttachment(content) {
