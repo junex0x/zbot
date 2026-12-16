@@ -210,8 +210,8 @@ test('downloader: https + allowlist + trần dung lượng + redirect kiểm tra
     allowedHosts: ['files.example'], fetchImpl: okFetch, lookupImpl: publicLookup,
   });
   assert.deepEqual([...await download({ url: 'https://files.example/a.png', maxBytes: 10 })], [1, 2, 3, 4]);
-  await assert.rejects(download({ url: 'http://files.example/a.png', maxBytes: 10 }), /https/);
-  await assert.rejects(download({ url: 'https://evil.example/a.png', maxBytes: 10 }), /không đến từ nguồn/);
+  await assert.rejects(download({ url: 'http://files.example/a.png', maxBytes: 10 }), /Liên kết tệp chưa được hỗ trợ/);
+  await assert.rejects(download({ url: 'https://evil.example/a.png', maxBytes: 10 }), /chỉ nhận tệp từ nguồn được hỗ trợ/);
   await assert.rejects(download({ url: 'https://127.0.0.1/a.png', maxBytes: 10 }));
   await assert.rejects(download({ url: 'https://files.example/a.png', maxBytes: 3 }), /vượt giới hạn/);
 
@@ -223,7 +223,7 @@ test('downloader: https + allowlist + trần dung lượng + redirect kiểm tra
   const download2 = createAttachmentDownloader({
     allowedHosts: ['files.example'], fetchImpl: redirectFetch, lookupImpl: publicLookup,
   });
-  await assert.rejects(download2({ url: 'https://files.example/a.png', maxBytes: 10 }), /không đến từ nguồn/);
+  await assert.rejects(download2({ url: 'https://files.example/a.png', maxBytes: 10 }), /chỉ nhận tệp từ nguồn được hỗ trợ/);
 
   // DNS landing on a private IP is refused even for an allowed hostname.
   const download3 = createAttachmentDownloader({

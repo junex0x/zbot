@@ -21,7 +21,9 @@
 import {
   validateNoteText, parseDateVN, formatDateVN, formatTimeVN,
   validatePreferenceField, validateFrameImage, validatePreviewImage,
-  validateAttachmentUrl, NOTE_MAX_COUNT, NOTE_MAX_CHARS,
+  validateAttachmentUrl, validateEmojiSet, validateMusicFile,
+  NOTE_MAX_COUNT, NOTE_MAX_CHARS, NOTE_THEMES, noteThemeLabel,
+  MUSIC_UPLOAD_MAX_BYTES,
   FRAME_MAX_DOWNLOAD_BYTES, WIDGET_MODES, WIDGET_THEMES, COUNT_PRESETS,
   REACTION_PRESETS, STREAK_STYLES, MUSIC_AUDIO_MODES, MUSIC_PRESETS, BONUS_APPS,
 } from './validate.mjs';
@@ -31,30 +33,28 @@ const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim().replace(/\s+/g, ' ');
 
 export const MANAGEMENT_GROUPS = [
-  { id: 'account', label: 'Thông tin tài khoản' },
+  { id: 'account', label: 'Thông tin chi tiết' },
   { id: 'notes', label: 'Ghi chú' },
-  { id: 'frames', label: 'Khung Photobooth' },
-  { id: 'widget', label: 'Widget' },
-  { id: 'reaction', label: 'Reaction' },
-  { id: 'streak', label: 'Streak' },
+  { id: 'frames', label: 'Khung ảnh Photobooth' },
+  { id: 'widget', label: 'Widget — thông tin và ngày kỷ niệm' },
+  { id: 'reaction', label: 'Reaction — biểu cảm' },
+  { id: 'streak', label: 'Streak — kiểu hiển thị' },
   { id: 'goldDate', label: 'Ngày tham gia Gold' },
-  { id: 'ai', label: 'AI' },
-  { id: 'dns', label: 'DNS' },
+  { id: 'ai', label: 'AI — trạng thái và cài đặt' },
+  { id: 'dns', label: 'Hồ sơ cài Gold (DNS)' },
   { id: 'music', label: 'Đĩa nhạc' },
-  { id: 'bonus', label: 'Ứng dụng tặng kèm' },
+  { id: 'bonus', label: 'Ứng dụng đi kèm' },
   { id: 'guide', label: 'Hướng dẫn cài Gold' },
-  { id: 'unsupported', label: 'Tính năng chưa hỗ trợ trong bot' },
+  { id: 'unsupported', label: 'Tính năng khác và hỗ trợ' },
 ];
 
 const UNSUPPORTED_TEXT = [
-  'Các tính năng sau chưa hỗ trợ trong bot (mình không giả lập là đã làm được):',
-  '- Gắn khóa AI: cần nhập trên website đã đăng nhập, không gửi khóa qua chat.',
-  '- Tải ảnh đĩa nhạc / file âm thanh đĩa nhạc: chưa xác minh với nhà cung cấp, dùng website.',
-  '- Hiệu ứng/màu ghi chú và xóa tất cả ghi chú/khung cùng lúc: dùng website để tránh xóa nhầm.',
-  '- Số ngày streak: hệ thống chỉ đổi kiểu hiển thị Streak, không đọc/ghi được con số.',
-  '- Lượt dùng AI riêng cho từng username: không có số liệu riêng, chỉ có hạn mức chung theo khóa.',
-  '- Cài Gold trên Android: Locket Gold chỉ hỗ trợ iPhone/iPad.',
-  '- Thu hồi/xóa hẳn DNS: nhà cung cấp không có chức năng này; chỉ đổi link mới được.',
+  'TÍNH NĂNG KHÁC VÀ HỖ TRỢ', '',
+  '- Nhập hoặc đổi khóa AI và kiểm tra khóa AI: thực hiện trên website đã xác thực; không nhận khóa trong chat.',
+  '- Số ngày Streak: hiện chỉ hỗ trợ đổi kiểu hiển thị, không sửa số ngày.',
+  '- Lượt dùng AI riêng cho từng username: hiện chưa có dữ liệu thống kê riêng.',
+  '- Cài Gold: Locket Gold chỉ hỗ trợ iPhone/iPad, chưa hỗ trợ Android.',
+  '- Hồ sơ cài Gold (DNS): tạo link mới không mặc nhiên thu hồi mọi hồ sơ cũ.',
 ].join('\n');
 
 export class ManagementHandler {
@@ -96,12 +96,12 @@ export class ManagementHandler {
     let perm;
     try {
       perm = await this.backend.checkPermission({ zaloUserId: userId, username, action: write ? 'write' : 'view' });
-    } catch { return { error: 'Hệ thống đang bận nên mình chưa kiểm tra được quyền. Bạn thử lại sau ít phút nhé.' }; }
+    } catch { return { error: 'Chưa kiểm tra được quyền quản lý lúc này. Bạn thử lại sau; bot chưa thực hiện thay đổi.' }; }
     if (!perm.allowed) {
-      return { error: `Bạn chưa có quyền quản lý username ${username} trong bot. Hãy liên kết/xác minh quyền sở hữu trước nhé.` };
+      return { error: `Bạn cần xác minh quyền quản lý username ${username} trước khi tiếp tục.` };
     }
     if (write && perm.expired) {
-      return { error: `Gói của username ${username} đã hết hạn nên mình chưa thay đổi được. Bạn vẫn xem được thông tin hiện tại; gia hạn xong mình chỉnh tiếp nhé.` };
+      return { error: 'Quyền chỉnh sửa hiện đã hết hạn. Bạn vẫn có thể xem thông tin được phép hoặc liên hệ admin để mua/gia hạn Gold.' };
     }
     return { expired: Boolean(perm.expired) };
   }
@@ -109,15 +109,15 @@ export class ManagementHandler {
   /** Map backend errors to honest Vietnamese; never leak raw provider codes. */
   #errorText(e, username) {
     switch (e?.code) {
-      case 'FORBIDDEN': return `Bạn không còn quyền quản lý username ${username} nên mình chưa thực hiện thay đổi.`;
-      case 'EXPIRED': return `Gói của username ${username} đã hết hạn nên mình chưa thực hiện thay đổi. Bạn vẫn xem được thông tin hiện tại.`;
+      case 'FORBIDDEN': return `Quyền quản lý username ${username} đã thay đổi. Bot chưa áp dụng yêu cầu này. Vui lòng kiểm tra lại liên kết hoặc liên hệ hỗ trợ.`;
+      case 'EXPIRED': return 'Quyền chỉnh sửa hiện đã hết hạn. Bạn vẫn có thể xem thông tin được phép hoặc liên hệ admin để mua/gia hạn Gold.';
       case 'QUOTA_FULL': case 'BODY_TOO_LARGE': case 'INVALID_IMAGE':
       case 'INVALID_INPUT': case 'NOT_FOUND':
         return e.message; // backend messages are already customer-safe Vietnamese
       case 'TIMEOUT': case 'AMBIGUOUS':
-        return 'Cần kiểm tra: hệ thống chưa xác nhận kết quả nên mình chưa dám báo là đã lưu, và mình sẽ không tự gửi lại để tránh trùng. Bạn mở lại mục này sau ít phút để xem trạng thái mới nhất nhé.';
+        return 'Thay đổi đang được kiểm tra. Chưa thể xác nhận đã lưu; bạn chưa cần gửi lại để tránh thao tác trùng.';
       default:
-        return 'Hệ thống đang gặp trục trặc nên mình chưa thực hiện được. Bạn thử lại sau ít phút nhé.';
+        return 'Chưa gửi được thay đổi. Dữ liệu đã lưu trước đó vẫn được giữ nguyên. Bạn có thể thử lại.';
     }
   }
 
@@ -127,25 +127,25 @@ export class ManagementHandler {
     const usernames = links.map((l) => (typeof l === 'string' ? l : l.username)).filter(Boolean);
     if (!usernames.length) {
       this.#clear(userId);
-      return ['Bạn chưa liên kết username nào với Zalo này. Hãy liên kết username bằng mã truy cập trước (mục Quản lý Locket của tôi), rồi quay lại nhé.'];
+      return ['LOCKET CỦA TÔI\n\nBạn chưa liên kết tài khoản Locket với Zalo này.\n\nGõ menu để chọn Dùng thử Gold 24 giờ hoặc liên kết Locket đã có bằng mã truy cập.'];
     }
     if (usernames.length === 1) return this.#choice(userId, usernames[0]);
-    const lines = ['Bạn chọn username muốn quản lý:'];
+    const lines = ['CHỌN LOCKET MUỐN QUẢN LÝ', ''];
     usernames.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
-    lines.push('0. Về menu');
+    lines.push('', '0. Về menu chính');
     return this.#set(userId, 'mgmt_choose_username', { usernames }, lines.join('\n'));
   }
 
   #choice(userId, username) {
     const t = [
-      `Username đang quản lý: ${username}`,
-      'Bạn muốn cá nhân hóa bằng cách nào?',
+      'LOCKET CỦA BẠN', '',
+      `Username: ${username}`, '',
       '1. Cá nhân hóa trên website',
-      '2. Cá nhân hóa ngay trong bot',
-      '3. Xem hướng dẫn cài Gold',
-      ...(this.onLinkMore ? ['4. Liên kết thêm username'] : []),
-      ...(this.onUnlink ? ['5. Hủy liên kết Zalo này'] : []),
-      '0. Về menu',
+      '2. Cá nhân hóa trong bot',
+      '3. Hướng dẫn cài Gold',
+      ...(this.onLinkMore ? ['4. Liên kết thêm Locket'] : []),
+      ...(this.onUnlink ? ['5. Hủy liên kết với Zalo này'] : []), '',
+      '0. Quay lại',
     ].join('\n');
     return this.#set(userId, 'mgmt_choice', { username }, t);
   }
@@ -154,9 +154,9 @@ export class ManagementHandler {
     const groups = MANAGEMENT_GROUPS.filter((g) => this.#groupEnabled(g.id));
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`Quản lý Locket — username: ${username}`, 'Bạn chọn mục muốn xem/chỉnh:');
+    lines.push('CÁ NHÂN HÓA LOCKET', '', `Username: ${username}`, '');
     groups.forEach((g, i) => lines.push(`${i + 1}. ${g.label}`));
-    lines.push('0. Quay lại');
+    lines.push('', '0. Quay lại');
     return this.#set(userId, 'mgmt_menu', { username, groups: groups.map((g) => g.id) }, lines.join('\n'));
   }
 
@@ -168,13 +168,13 @@ export class ManagementHandler {
     if (!s) return null;
     if (this.now() > s.expiresAt) {
       this.#clear(userId);
-      return ['Phiên thao tác quản lý đã hết hạn nên mình chưa thực hiện yêu cầu vừa rồi. Bạn mở lại mục Quản lý Locket của tôi nhé.'];
+      return ['Phiên thao tác đã hết hạn. Vui lòng mở lại mục cần dùng. Đơn đã tạo và dữ liệu đã lưu vẫn được giữ nguyên.'];
     }
     const n = norm(text);
     if (n === 'menu') { this.#clear(userId); return null; } // core shows main menu
     if (n === 'huy') {
       const { username } = s.data;
-      return username ? this.#menu(userId, username, 'Đã hủy thao tác hiện tại.') : (this.#clear(userId), ['Đã hủy thao tác hiện tại.']);
+      return username ? this.#menu(userId, username, 'Đã dừng thao tác. Chưa có thay đổi mới nào được lưu.') : (this.#clear(userId), ['Đã dừng thao tác. Chưa có thay đổi mới nào được lưu.']);
     }
     try {
       return await this.#dispatch(userId, s, n, String(text ?? ''), event);
@@ -197,10 +197,12 @@ export class ManagementHandler {
         if (n === '1') {
           this.#clear(userId);
           return [[
-            `Bạn mở website cá nhân hóa tại: ${this.#siteUrl()}`,
-            `Đăng nhập bằng username ${username} và mã truy cập của bạn.`,
-            'Vì an toàn, link không chứa mã truy cập và bot không tự đăng nhập thay bạn.',
-            'Dữ liệu trên website và trong bot dùng chung một hệ thống nên thay đổi ở đâu cũng hiện ở nơi còn lại.',
+            'CÁ NHÂN HÓA TRÊN WEBSITE', '',
+            `Username: ${username}`, '',
+            'Mở trang quản lý:',
+            this.#siteUrl(), '',
+            'Đăng nhập bằng username và mã truy cập của bạn, sau đó chọn mục muốn chỉnh và lưu thay đổi.', '',
+            'Bạn cũng có thể tiếp tục chỉnh ngay trong bot.',
           ].join('\n')];
         }
         if (n === '2') {
@@ -235,7 +237,7 @@ export class ManagementHandler {
   }
 
   #invalid(s) {
-    return ['Mình chưa hiểu lựa chọn này. Bạn nhấn số trong danh sách, hoặc gõ "hủy" / "menu" nhé.', s.lastPrompt];
+    return ['Lựa chọn chưa hợp lệ. Gửi số đang có trong danh sách bên dưới, hoặc gõ menu để về trang chính.', s.lastPrompt];
   }
 
   #guideDevice(userId, username) {
@@ -249,28 +251,29 @@ export class ManagementHandler {
     }
     const g = guide[device];
     if (!g?.steps?.length) {
-      return this.#menu(userId, username, 'Hướng dẫn cài Gold chưa được cấu hình nội dung nên mình chưa thể gửi các bước cài đặt. Bạn liên hệ hỗ trợ giúp mình nhé.');
+      return this.#menu(userId, username, 'Hướng dẫn này đang được cập nhật. Vui lòng liên hệ hỗ trợ để nhận các bước phù hợp.');
     }
-    const lines = [g.title, `Username đang quản lý: ${username}`, ...g.steps];
-    if (guide.troubleshooting?.steps?.length) lines.push('', '1. Xem xử lý sự cố');
+    const lines = ['HƯỚNG DẪN CÀI GOLD', '', g.title, '', `Username: ${username}`, ''];
+    g.steps.forEach((step) => lines.push(step, ''));
+    if (guide.troubleshooting?.steps?.length) lines.push('1. Tôi đang gặp lỗi');
     lines.push('0. Quay lại');
     return this.#set(userId, 'mgmt_guide', { username }, lines.join('\n'));
   }
   #showTroubleshooting(userId, username) {
     const t = this.#guide().troubleshooting;
-    if (!t?.steps?.length) return this.#menu(userId, username, 'Chưa có nội dung xử lý sự cố đã duyệt. Bạn liên hệ hỗ trợ giúp mình nhé.');
-    return this.#set(userId, 'mgmt_guide', { username }, [t.title, ...t.steps, '0. Quay lại'].join('\n'));
+    if (!t?.steps?.length) return this.#menu(userId, username, 'Hướng dẫn này đang được cập nhật. Vui lòng liên hệ hỗ trợ để nhận các bước phù hợp.');
+    return this.#set(userId, 'mgmt_guide', { username }, ['BẠN ĐANG GẶP VẤN ĐỀ NÀO?', '', t.title, '', ...t.steps.flatMap((step) => [step, '']), '0. Quay lại'].join('\n'));
   }
 
   async #openGroup(userId, username, group) {
     if (!this.#groupEnabled(group)) {
-      return this.#menu(userId, username, 'Mục này đang được admin tạm tắt trong bot. Bạn dùng website giúp mình nhé.');
+      return this.#menu(userId, username, 'Chức năng này đang tạm dừng. Bạn có thể dùng website nếu mục tương ứng còn hoạt động, hoặc liên hệ hỗ trợ.');
     }
     if (group === 'guide') return this.#guideDevice(userId, username);
     if (group === 'unsupported') return this.#menu(userId, username, UNSUPPORTED_TEXT);
     const g = await this.#guard(userId, username);
     if (g.error) { this.#clear(userId); return [g.error]; }
-    const expiredNote = g.expired ? '\nLưu ý: gói đã hết hạn, bạn xem được thông tin nhưng chưa thay đổi được.' : '';
+    const expiredNote = g.expired ? '\nQuyền chỉnh sửa hiện đã hết hạn. Bạn vẫn có thể xem thông tin được phép.' : '';
     switch (group) {
       case 'account': return this.#account(userId, username, expiredNote);
       case 'notes': return this.#notesList(userId, username, expiredNote);
@@ -293,16 +296,17 @@ export class ManagementHandler {
     const rights = MANAGEMENT_GROUPS.filter((g) => this.#groupEnabled(g.id) && g.id !== 'unsupported')
       .map((g) => g.label).join(', ');
     const lines = [
-      `Thông tin tài khoản — username: ${a.username}`,
-      `Gói: ${a.plan ?? 'Chưa có số liệu'}`,
-      `Trạng thái Gold: ${a.active ? 'Đang hoạt động' : 'Chưa hoạt động/đã hết hạn'}${a.status ? ` (${a.status})` : ''}`,
+      'THÔNG TIN LOCKET', '',
+      `Username: ${a.username}`,
+      `Gói: ${a.plan ?? 'Chưa có thông tin'}`,
+      `Trạng thái Gold: ${a.active ? 'Đang hoạt động' : 'Chưa hoạt động hoặc đã hết hạn'}`,
     ];
-    if (a.activatedAt) lines.push(`Kích hoạt lúc: ${formatTimeVN(a.activatedAt)}`);
-    lines.push(`Hạn Gold đến: ${a.expiresAt ? formatTimeVN(a.expiresAt) : 'Chưa có số liệu'}`);
-    if (a.accessExpiresAt) lines.push(`Hạn truy cập web/bot đến: ${formatTimeVN(a.accessExpiresAt)}`);
-    lines.push(`Ghi chú riêng: ${a.notesCount ?? 'Chưa có số liệu'}/${NOTE_MAX_COUNT}`,
-      `Khung Photobooth: ${a.framesCount ?? 'Chưa có số liệu'}`,
-      `Quyền quản lý trong bot: ${rights}`);
+    if (a.activatedAt) lines.push(`Kích hoạt: ${formatTimeVN(a.activatedAt)}`);
+    lines.push(`Hết hạn Gold: ${a.expiresAt ? formatTimeVN(a.expiresAt) : 'Chưa có thông tin'}`);
+    if (a.accessExpiresAt) lines.push(`Hạn quản lý web/bot: ${formatTimeVN(a.accessExpiresAt)}`);
+    lines.push(`Ghi chú đang dùng: ${a.notesCount ?? 'Chưa có thông tin'}/${NOTE_MAX_COUNT}`,
+      `Khung ảnh Photobooth: ${a.framesCount ?? 'Chưa có thông tin'}`,
+      `Quyền quản lý hiện tại: ${rights}`);
     if (a.eligibleBuy !== null && a.eligibleBuy !== undefined) {
       lines.push(`Có thể mua/gia hạn: ${a.eligibleBuy ? 'Có' : 'Không/Chưa rõ'}`);
     }
@@ -314,53 +318,92 @@ export class ManagementHandler {
     const { notes, pinned, max } = await this.backend.listNotes({ zaloUserId: userId, username });
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`Ghi chú — username: ${username} (${notes.length}/${max ?? NOTE_MAX_COUNT}, mỗi ghi chú tối đa ${NOTE_MAX_CHARS} ký tự)`);
-    lines.push(pinned?.text ? `Ghi chú ghim: "${pinned.text}"` : 'Chưa có ghi chú ghim.');
-    if (!notes.length) lines.push('Chưa có ghi chú riêng nào.');
-    notes.forEach((note, i) => lines.push(`${i + 1}. "${note.text}"`));
-    const base = notes.length;
-    lines.push(`${base + 1}. Thêm ghi chú mới`,
-      `${base + 2}. ${pinned?.text ? 'Sửa ghi chú ghim' : 'Thêm ghi chú ghim'}`);
-    if (pinned?.text) lines.push(`${base + 3}. Bỏ ghim`);
-    lines.push('0. Quay lại', 'Nhấn số của ghi chú để sửa/ghim/xóa nhé.');
-    return this.#set(userId, 'mgmt_notes', { username, notes, pinned: pinned ?? null }, lines.join('\n'));
+    lines.push('GHI CHÚ', '', `Username: ${username}`,
+      `Đang dùng: ${notes.length}/${max ?? NOTE_MAX_COUNT} ghi chú`,
+      `Tối đa mỗi ghi chú: ${NOTE_MAX_CHARS} ký tự`, '',
+      'Ghi chú ghim:',
+      pinned?.text ?? 'Chưa đặt ghi chú ghim.');
+    if (pinned?.text && (pinned.theme || pinned.snow !== undefined)) {
+      lines.push(`Màu nền ghim: ${noteThemeLabel(pinned.theme)}` +
+        (pinned.snow !== undefined ? ` — Tuyết rơi: ${pinned.snow ? 'Bật' : 'Tắt'}` : ''));
+    }
+    lines.push('');
+    if (!notes.length) lines.push('Bạn chưa có ghi chú nào.', '');
+    else {
+      lines.push('Danh sách ghi chú:');
+      notes.forEach((note, i) => lines.push(`${i + 1}. ${note.text}` +
+        (note.theme ? ` (nền: ${noteThemeLabel(note.theme)})` : '')));
+      lines.push('');
+    }
+    const actions = ['add', 'pinned-set'];
+    if (pinned?.text) actions.push('pinned-delete', 'pinned-theme', 'pinned-snow');
+    if (notes.length) actions.push('notes-snow', 'notes-clear');
+    const labels = {
+      add: 'Thêm ghi chú',
+      'pinned-set': pinned?.text ? 'Đổi ghi chú ghim' : 'Thêm ghi chú ghim',
+      'pinned-delete': 'Bỏ ghim',
+      'pinned-theme': 'Đổi màu nền ghi chú ghim',
+      'pinned-snow': 'Hiệu ứng tuyết rơi cho ghi chú ghim',
+      'notes-snow': 'Hiệu ứng tuyết rơi cho ghi chú',
+      'notes-clear': 'Xóa tất cả ghi chú',
+    };
+    actions.forEach((a, i) => lines.push(`${notes.length + i + 1}. ${labels[a]}`));
+    lines.push('', '0. Quay lại');
+    return this.#set(userId, 'mgmt_notes',
+      { username, notes, pinned: pinned ?? null, actions }, lines.join('\n'));
   }
   async #noteSelected(userId, username, note) {
-    const t = [`Ghi chú của username ${username}: "${note.text}"`,
-      '1. Sửa nội dung', '2. Ghim nội dung này', '3. Xóa ghi chú này', '0. Quay lại'].join('\n');
-    return this.#set(userId, 'mgmt_note_item', { username, noteId: note.id, noteText: note.text }, t);
+    const t = ['CHI TIẾT GHI CHÚ', '', `Username: ${username}`, 'Nội dung:', note.text,
+      ...(note.theme ? [`Màu nền: ${noteThemeLabel(note.theme)}`] : []), '',
+      '1. Sửa nội dung', '2. Đặt làm ghi chú ghim', '3. Xóa ghi chú',
+      '4. Đổi màu nền', '', '0. Quay lại'].join('\n');
+    return this.#set(userId, 'mgmt_note_item',
+      { username, noteId: note.id, noteText: note.text, noteTheme: note.theme ?? null }, t);
   }
 
   // ---------- frames ----------
   async #framesList(userId, username, prefix = '') {
-    const { frames } = await this.backend.listFrames({ zaloUserId: userId, username });
+    const { frames, quota } = await this.backend.listFrames({ zaloUserId: userId, username });
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`Khung Photobooth — username: ${username} (${frames.length} khung)`);
-    lines.push('Lưu ý: hạn mức khung chưa được xác nhận thống nhất (tài liệu ghi 16 hoặc 40); hệ thống báo đầy thì mình báo đúng như vậy.');
-    if (!frames.length) lines.push('Chưa có khung nào.');
+    lines.push('KHUNG ẢNH PHOTOBOOTH', '', `Username: ${username}`, '');
+    if (quota?.limits) {
+      lines.push(`Đang dùng: ${quota.used ?? frames.length}/${quota.maxTotal} khung` +
+        (quota.remaining !== undefined ? ` — còn thêm được ${quota.remaining} khung` : ''));
+      [1, 2, 3, 4].forEach((shots) => {
+        if (quota.limits[shots] !== undefined) {
+          lines.push(`Khung ${shots} ô ảnh: ${frames.filter((f) => f.shots === shots).length}/${quota.limits[shots]}`);
+        }
+      });
+      lines.push('');
+    } else {
+      lines.push('Hạn mức khung do hệ thống quy định theo từng loại số ô ảnh; ' +
+        'nếu đã đầy, bot sẽ báo đúng lúc bạn thêm khung.', '');
+    }
+    if (!frames.length) lines.push('Bạn chưa thêm khung nào.', '');
     frames.forEach((f, i) => lines.push(
-      `${i + 1}. ${f.name} — ${f.shots} ô ảnh — ảnh xem trước: ${f.hasPreview ? 'đã có' : 'chưa có'}`));
-    lines.push(`${frames.length + 1}. Thêm khung mới`, '0. Quay lại',
-      'Nhấn số của khung để đổi tên/thêm ảnh xem trước/xóa nhé.');
+      `${i + 1}. ${f.name} — ${f.shots} ô ảnh — ảnh xem trước: ${f.hasPreview ? 'Đã có' : 'Chưa có'}`));
+    if (frames.length) lines.push('');
+    lines.push(`${frames.length + 1}. Thêm khung mới`, '', '0. Quay lại');
     return this.#set(userId, 'mgmt_frames', { username, frames }, lines.join('\n'));
   }
 
-  async #downloadAttachment(userId, username, event) {
+  async #downloadAttachment(userId, username, event, maxBytes = FRAME_MAX_DOWNLOAD_BYTES) {
     const att = event.attachment;
-    if (!att?.url) return { error: 'Mình chưa nhận được file. Bạn gửi file trực tiếp trong cuộc trò chuyện này nhé (gửi dạng file để giữ nguyên PNG gốc), hoặc gõ "hủy".' };
+    const maxMb = Math.round(maxBytes / 1024 / 1024);
+    if (!att?.url) return { error: 'Chưa nhận được tệp. Bạn chọn gửi dưới dạng tệp, rồi gửi lại tệp gốc.' };
     const check = validateAttachmentUrl(att.url, { allowedHosts: this.config.attachmentHosts ?? [] });
     if (!check.ok) return { error: check.error };
-    if (att.size && att.size > FRAME_MAX_DOWNLOAD_BYTES) {
-      return { error: `File nặng ${(att.size / 1024 / 1024).toFixed(1)} MB, vượt giới hạn 8 MB. Bạn giảm dung lượng rồi gửi lại nhé.` };
+    if (att.size && att.size > maxBytes) {
+      return { error: `Tệp có dung lượng ${(att.size / 1024 / 1024).toFixed(1)} MB, vượt giới hạn nhận ${maxMb} MB. Bạn giảm dung lượng hoặc chọn tệp khác.` };
     }
-    if (!this.downloader) return { error: 'Bot chưa được nối chức năng nhận file nên mình chưa tải được ảnh. Bạn dùng website để tải khung giúp mình nhé.' };
+    if (!this.downloader) return { error: 'Bot hiện chưa nhận được tệp ở chức năng này. Bạn có thể dùng website nếu đã hỗ trợ tải tệp, hoặc liên hệ admin.' };
     let bytes;
     try {
-      bytes = await this.downloader({ url: check.url, maxBytes: FRAME_MAX_DOWNLOAD_BYTES });
-    } catch { return { error: 'Mình tải file chưa thành công. Bạn gửi lại file giúp mình nhé.' }; }
+      bytes = await this.downloader({ url: check.url, maxBytes });
+    } catch { return { error: 'Chưa tải được tệp bạn gửi. Vui lòng gửi lại dưới dạng tệp hoặc thử lại sau.' }; }
     const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes ?? []);
-    if (buf.length > FRAME_MAX_DOWNLOAD_BYTES) return { error: 'File vượt giới hạn 8 MB nên mình không xử lý. Bạn giảm dung lượng rồi gửi lại nhé.' };
+    if (buf.length > maxBytes) return { error: `Tệp vượt giới hạn nhận ${maxMb} MB. Bạn giảm dung lượng hoặc chọn tệp khác.` };
     return { bytes: buf };
   }
 
@@ -387,10 +430,9 @@ export class ManagementHandler {
     ];
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`Widget — username: ${username}`, 'Cấu hình hiện tại:');
+    lines.push('WIDGET', '', `Username: ${username}`, '', 'Cấu hình hiện tại:');
     fields.forEach(([, label, v], i) => lines.push(`${i + 1}. ${this.#prefLine(label, v)}`));
-    lines.push(`${fields.length + 1}. Đặt lại toàn bộ Widget/Reaction/Streak`, '0. Quay lại',
-      'Nhấn số của mục muốn chỉnh nhé. Mỗi lần mình chỉ gửi đúng mục bạn chọn, không ghi đè mục khác.');
+    lines.push('', `${fields.length + 1}. Đặt lại cài đặt hiển thị`, '', '0. Quay lại');
     return this.#set(userId, 'mgmt_widget', { username, fields: fields.map(([f, l]) => ({ field: f, label: l })) }, lines.join('\n'));
   }
 
@@ -398,26 +440,25 @@ export class ManagementHandler {
     const p = await this.#prefs(userId, username);
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`Reaction — username: ${username}`,
-      `Preset hiện tại: ${p.reaction_preset ?? 'Chưa đặt'}`,
-      'Bạn chọn preset mới:');
+    lines.push('REACTION — BIỂU CẢM', '', `Username: ${username}`,
+      `Bộ biểu cảm hiện tại: ${p.reaction_preset ?? 'Chưa đặt'}`, '',
+      'Chọn bộ biểu cảm bạn muốn dùng:');
     REACTION_PRESETS.forEach((r, i) => lines.push(`${i + 1}. ${r}`));
-    lines.push('0. Quay lại',
-      'Reaction tùy chỉnh bằng 4–6 emoji hiện chỉ đặt trên website để tránh sai định dạng qua chat.');
+    lines.push(`${REACTION_PRESETS.length + 1}. Tự chọn emoji (4–6 emoji)`);
+    lines.push('', '0. Quay lại');
     return this.#set(userId, 'mgmt_reaction', { username }, lines.join('\n'));
   }
 
   async #streak(userId, username, prefix = '') {
     const p = await this.#prefs(userId, username);
-    const labels = { hourglass_spinning: 'Đồng hồ cát quay', hourglass: 'Đồng hồ cát', flame: 'Ngọn lửa' };
+    const labels = { hourglass_spinning: 'Đồng hồ cát chuyển động', hourglass: 'Đồng hồ cát', flame: 'Ngọn lửa' };
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`Streak — username: ${username}`,
-      `Kiểu hiển thị hiện tại: ${labels[p.streak_style] ?? p.streak_style ?? 'Chưa đặt'}`,
-      'Lưu ý: đây chỉ là kiểu hiển thị, hệ thống không đọc/ghi được số ngày streak.',
-      'Bạn chọn kiểu mới:');
-    STREAK_STYLES.forEach((s, i) => lines.push(`${i + 1}. ${labels[s]} (${s})`));
-    lines.push('0. Quay lại');
+    lines.push('STREAK — KIỂU HIỂN THỊ', '', `Username: ${username}`,
+      `Kiểu hiện tại: ${labels[p.streak_style] ?? p.streak_style ?? 'Chưa đặt'}`, '',
+      'Chọn kiểu mới:');
+    STREAK_STYLES.forEach((s, i) => lines.push(`${i + 1}. ${labels[s]}`));
+    lines.push('', 'Thao tác này chỉ đổi hình hiển thị, không thay đổi số ngày Streak.', '', '0. Quay lại');
     return this.#set(userId, 'mgmt_streak', { username }, lines.join('\n'));
   }
 
@@ -435,7 +476,7 @@ export class ManagementHandler {
     const shown = field.endsWith('date') || field === 'birthday'
       ? formatDateVN(after[field]) : (after[field] ?? 'Chưa đặt');
     return this.#menu(userId, username,
-      `Đã lưu ${label} cho username ${username}. Giá trị hệ thống xác nhận: ${shown}.`);
+      ['ĐÃ CẬP NHẬT', '', `Username: ${username}`, `Mục: ${label}`, `Giá trị mới: ${shown}`].join('\n'));
   }
 
   // ---------- gold date / ai / dns / music / bonus ----------
@@ -443,10 +484,12 @@ export class ManagementHandler {
     const { date } = await this.backend.getGoldDate({ zaloUserId: userId, username });
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`Ngày tham gia Gold — username: ${username}`,
-      `Ngày đang hiển thị: ${date ? formatDateVN(date) : 'Chưa đặt'}`,
-      'Đây là ngày hiển thị trên hồ sơ, không phải hạn gói Gold.',
-      '1. Đổi ngày tham gia Gold', '2. Xóa ngày đang đặt', '0. Quay lại');
+    lines.push('NGÀY THAM GIA GOLD', '', `Username: ${username}`,
+      `Ngày đang hiển thị: ${date ? formatDateVN(date) : 'Chưa đặt'}`, '',
+      'Đây là ngày hiển thị trên hồ sơ, không làm thay đổi thời hạn gói Gold.', '',
+      '1. Đổi ngày hiển thị',
+      ...(date ? ['2. Xóa ngày đang đặt'] : []), '',
+      '0. Quay lại');
     return this.#set(userId, 'mgmt_gold_date', { username, date: date ?? null }, lines.join('\n'));
   }
 
@@ -454,24 +497,23 @@ export class ManagementHandler {
     const ai = await this.backend.getAiStatus({ zaloUserId: userId, username });
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`AI — username: ${username}`,
-      `Trạng thái khóa AI: ${ai.configured ? 'Đã gắn khóa' : 'Chưa gắn khóa'}`,
+    lines.push('AI — TRẠNG THÁI VÀ CÀI ĐẶT', '', `Username: ${username}`,
+      `Trạng thái cấu hình: ${ai.configured ? 'Đã gắn khóa' : 'Chưa gắn khóa'}`, '',
       ai.shared
-        ? 'Khóa này dùng chung: lượt dùng tính chung theo khóa cho nhiều người, hệ thống không có số liệu riêng cho từng username nên mình không báo số lượt cá nhân.'
-        : 'Hệ thống không có số liệu lượt dùng riêng cho từng username nên mình không báo số lượt cá nhân.',
-      '1. Cách gắn/đổi khóa AI trên website');
+        ? 'Tài khoản đang dùng khóa chung. Hạn mức được tính chung, không phải số lượt dùng riêng của username này.'
+        : 'Hiện chưa có dữ liệu lượt dùng AI riêng cho username này.', '',
+      '1. Hướng dẫn cài AI trên website');
     if (ai.configured) lines.push('2. Xóa khóa AI đang gắn');
-    lines.push('0. Quay lại',
-      'Tuyệt đối không gửi khóa AI (Account ID/Token) qua chat này nhé.');
+    lines.push('', '0. Quay lại', '',
+      'Không gửi Account ID, Token hoặc khóa bí mật qua Zalo.');
     return this.#set(userId, 'mgmt_ai', { username, configured: ai.configured }, lines.join('\n'));
   }
 
   async #dns(userId, username, prefix = '') {
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`DNS — username: ${username}`,
-      'Link DNS là thông tin riêng của bạn, chỉ xem trong cuộc trò chuyện riêng này và không chia sẻ cho người khác.',
-      '1. Xem link DNS hiện tại', '2. Đổi link DNS mới', '3. Xem hướng dẫn cài Gold', '0. Quay lại');
+    lines.push('HỒ SƠ CÀI GOLD (DNS)', '', `Username: ${username}`, '',
+      '1. Xem link cài đặt', '2. Tạo link cài đặt mới', '3. Hướng dẫn cài Gold', '', '0. Quay lại');
     return this.#set(userId, 'mgmt_dns', { username }, lines.join('\n'));
   }
 
@@ -479,13 +521,14 @@ export class ManagementHandler {
     const m = await this.backend.getMusic({ zaloUserId: userId, username });
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`Đĩa nhạc — username: ${username}`,
-      'Lưu ý: đĩa nhạc chưa nằm trong hợp đồng API đã xác minh; mình chỉ chỉnh phần cài đặt có trong hệ thống và đọc lại để xác nhận, nếu hệ thống từ chối mình sẽ báo đúng lỗi.',
-      `Hiệu ứng đĩa nhạc: ${m.fx_enabled ? 'Bật' : 'Tắt'}`,
-      `Chế độ âm thanh: ${m.audio_mode ?? 'Chưa có số liệu'}`,
-      `Bản nhạc có sẵn: ${m.preset ?? 'Chưa chọn'}`,
-      '1. Bật/tắt hiệu ứng', '2. Đổi chế độ âm thanh', '3. Chọn bản nhạc có sẵn',
-      '4. Tải ảnh đĩa nhạc/file âm thanh', '0. Quay lại');
+    lines.push('ĐĨA NHẠC', '', `Username: ${username}`,
+      `Hiệu ứng: ${m.fx_enabled ? 'Bật' : 'Tắt'}`,
+      `Âm thanh: ${m.audio_mode === 'preset' ? 'Nhạc có sẵn' : (m.audio_mode ?? 'Chưa có thông tin')}`,
+      `Bản nhạc: ${m.preset ?? 'Chưa chọn'}`, '',
+      '1. Bật hoặc tắt hiệu ứng', '2. Đổi chế độ âm thanh', '3. Chọn nhạc có sẵn',
+      '4. Tải ảnh đĩa nhạc', '5. Tải âm thanh đĩa nhạc',
+      '6. Xóa ảnh đĩa nhạc đang dùng', '7. Xóa âm thanh đang dùng',
+      '', '0. Quay lại');
     return this.#set(userId, 'mgmt_music', { username, music: m }, lines.join('\n'));
   }
 
@@ -493,13 +536,12 @@ export class ManagementHandler {
     const { apps } = await this.backend.getBonusApps({ zaloUserId: userId, username });
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push(`Ứng dụng tặng kèm — username: ${username}`,
-      'Lưu ý: mục này chưa nằm trong hợp đồng API đã xác minh; mình đọc lại sau khi đổi để xác nhận, nếu hệ thống từ chối mình sẽ báo đúng lỗi.');
+    lines.push('ỨNG DỤNG ĐI KÈM', '', `Username: ${username}`, '');
     BONUS_APPS.forEach((app, i) => {
       const v = apps?.[app.id];
-      lines.push(`${i + 1}. ${app.label}: ${v === true ? 'Bật' : v === false ? 'Tắt' : 'Chưa có số liệu'}`);
+      lines.push(`${i + 1}. ${app.label} — ${v === true ? 'Bật' : v === false ? 'Tắt' : 'Chưa có thông tin'}`);
     });
-    lines.push('0. Quay lại', 'Nhấn số của ứng dụng để bật/tắt nhé.');
+    lines.push('', 'Chọn ứng dụng để xem thông tin và thao tác được hỗ trợ.', '', '0. Quay lại');
     return this.#set(userId, 'mgmt_bonus', { username, apps }, lines.join('\n'));
   }
 
@@ -514,24 +556,116 @@ export class ManagementHandler {
         const { notes, pinned } = s.data;
         const idx = Number(n);
         if (idx >= 1 && idx <= notes.length) return this.#noteSelected(userId, username, notes[idx - 1]);
-        if (idx === notes.length + 1) {
+        const action = (s.data.actions ?? [])[idx - notes.length - 1];
+        if (action === 'add') {
           if (notes.length >= NOTE_MAX_COUNT) {
             return this.#notesList(userId, username,
-              `Đã đủ ${NOTE_MAX_COUNT} ghi chú riêng nên chưa thêm được. Bạn xóa bớt một ghi chú rồi thêm lại nhé.`);
+              `Đã dùng đủ ${NOTE_MAX_COUNT} ghi chú. Bạn có thể sửa hoặc xóa một ghi chú trước khi thêm mới.`);
           }
           return this.#set(userId, 'mgmt_note_add', { username },
-            `Bạn gửi nội dung ghi chú mới cho username ${username} (tối đa ${NOTE_MAX_CHARS} ký tự) nhé. Gõ "hủy" để bỏ qua.`);
+            ['THÊM GHI CHÚ', '', `Username: ${username}`, '',
+              'Gửi nội dung bạn muốn đặt.',
+              `Giới hạn: ${NOTE_MAX_CHARS} ký tự.`, '',
+              'Gõ hủy để dừng và giữ nguyên dữ liệu đã lưu.'].join('\n'));
         }
-        if (idx === notes.length + 2) {
+        if (action === 'pinned-set') {
           return this.#set(userId, 'mgmt_pinned_set', { username },
-            `Bạn gửi nội dung ghi chú ghim cho username ${username} (tối đa ${NOTE_MAX_CHARS} ký tự) nhé. Gõ "hủy" để bỏ qua.`);
+            ['ĐỔI GHI CHÚ GHIM', '', `Username: ${username}`, '',
+              'Gửi nội dung bạn muốn đặt.',
+              `Giới hạn: ${NOTE_MAX_CHARS} ký tự.`, '',
+              'Gõ hủy để dừng và giữ nguyên dữ liệu đã lưu.'].join('\n'));
         }
-        if (pinned?.text && idx === notes.length + 3) {
-          const t = [`Bạn chắc chắn bỏ ghim ghi chú "${pinned.text}" của username ${username}?`,
-            '1. Xác nhận bỏ ghim', '0. Quay lại'].join('\n');
+        if (action === 'pinned-delete' && pinned?.text) {
+          const t = ['BỎ GHIM GHI CHÚ', '', `Username: ${username}`, 'Nội dung:', pinned.text, '',
+            '1. Xác nhận', '0. Giữ nguyên'].join('\n');
           return this.#set(userId, 'mgmt_pinned_delete_confirm', { username }, t);
         }
+        if (action === 'pinned-theme' && pinned?.text) {
+          return this.#themePicker(userId, username, { target: 'pinned' });
+        }
+        if (action === 'pinned-snow' || action === 'notes-snow') {
+          const target = action === 'pinned-snow' ? 'pinned' : 'notes';
+          const t = ['HIỆU ỨNG TUYẾT RƠI', '', `Username: ${username}`,
+            target === 'pinned' ? 'Áp dụng cho: ghi chú ghim' : 'Áp dụng cho: ghi chú', '',
+            '1. Bật tuyết rơi', '2. Tắt tuyết rơi', '', '0. Quay lại'].join('\n');
+          return this.#set(userId, 'mgmt_note_snow', { username, target }, t);
+        }
+        if (action === 'notes-clear' && notes.length) {
+          const t = ['XÓA TẤT CẢ GHI CHÚ', '', `Username: ${username}`,
+            `Số ghi chú sẽ xóa: ${notes.length}`, '',
+            'Toàn bộ ghi chú sẽ bị xóa. Ghi chú ghim vẫn được giữ nguyên.',
+            'Bot không có chức năng khôi phục thao tác này.', '',
+            '1. Xác nhận xóa tất cả', '0. Giữ nguyên'].join('\n');
+          return this.#set(userId, 'mgmt_notes_clear_confirm', { username, count: notes.length }, t);
+        }
         return this.#invalid(s);
+      }
+      case 'mgmt_note_theme': {
+        if (n === '0') return this.#notesList(userId, username);
+        const theme = NOTE_THEMES[Number(n) - 1];
+        if (!theme) return this.#invalid(s);
+        const g = await this.#guard(userId, username, { write: true });
+        if (g.error) return this.#notesList(userId, username, g.error);
+        try {
+          // Fresh read first; only the theme field changes.
+          const fresh = await this.backend.listNotes({ zaloUserId: userId, username });
+          if (s.data.target === 'pinned') {
+            if (!fresh.pinned?.text) return this.#notesList(userId, username, 'Chưa có ghi chú ghim để đổi màu nền.');
+            await this.backend.setPinned({ zaloUserId: userId, username,
+              text: fresh.pinned.text, theme: theme.id });
+            this.#log('pinned.theme', username);
+          } else {
+            const note = fresh.notes.find((x) => x.id === s.data.noteId);
+            if (!note) return this.#notesList(userId, username, 'Không tìm thấy ghi chú này. Danh sách có thể đã thay đổi, bạn mở lại nhé.');
+            await this.backend.updateNote({ zaloUserId: userId, username,
+              id: note.id, text: note.text, theme: theme.id });
+            this.#log('notes.theme', username);
+          }
+          const after = await this.backend.listNotes({ zaloUserId: userId, username });
+          const applied = s.data.target === 'pinned'
+            ? after.pinned?.theme : after.notes.find((x) => x.id === s.data.noteId)?.theme;
+          return this.#notesList(userId, username, applied === theme.id
+            ? `Đã đổi màu nền thành ${theme.label} cho username ${username}.`
+            : 'Thay đổi đang được kiểm tra. Chưa thể xác nhận màu nền mới; bạn mở lại mục Ghi chú sau ít phút, chưa cần gửi lại thao tác.');
+        } catch (e) { return this.#notesList(userId, username, this.#errorText(e, username)); }
+      }
+      case 'mgmt_note_snow': {
+        if (n === '0') return this.#notesList(userId, username);
+        if (n !== '1' && n !== '2') return this.#invalid(s);
+        const snow = n === '1';
+        const g = await this.#guard(userId, username, { write: true });
+        if (g.error) return this.#notesList(userId, username, g.error);
+        try {
+          if (s.data.target === 'pinned') {
+            await this.backend.setPinnedEffect({ zaloUserId: userId, username, snow });
+            this.#log('pinned.effect', username);
+          } else {
+            await this.backend.setNotesEffect({ zaloUserId: userId, username, snow });
+            this.#log('notes.effect', username);
+          }
+          const after = await this.backend.listNotes({ zaloUserId: userId, username });
+          const shown = s.data.target === 'pinned'
+            ? after.pinned?.snow
+            : (after.notes.length && after.notes.every((x) => x.snow === snow) ? snow : undefined);
+          const label = s.data.target === 'pinned' ? 'ghi chú ghim' : 'ghi chú';
+          return this.#notesList(userId, username, shown === snow
+            ? `Đã ${snow ? 'bật' : 'tắt'} hiệu ứng tuyết rơi cho ${label} của username ${username}.`
+            : 'Thay đổi đang được kiểm tra. Chưa thể xác nhận hiệu ứng tuyết rơi; bạn mở lại mục Ghi chú sau ít phút, chưa cần gửi lại thao tác.');
+        } catch (e) { return this.#notesList(userId, username, this.#errorText(e, username)); }
+      }
+      case 'mgmt_notes_clear_confirm': {
+        if (n === '0') return this.#notesList(userId, username);
+        if (n !== '1') return this.#invalid(s);
+        const g = await this.#guard(userId, username, { write: true });
+        if (g.error) return this.#notesList(userId, username, g.error);
+        try {
+          await this.backend.clearNotes({ zaloUserId: userId, username });
+          this.#log('notes.clear', username);
+          const after = await this.backend.listNotes({ zaloUserId: userId, username });
+          return this.#notesList(userId, username, after.notes.length === 0
+            ? `Đã xóa tất cả ghi chú của username ${username}. Ghi chú ghim vẫn được giữ nguyên.`
+            : 'Thay đổi đang được kiểm tra. Chưa thể xác nhận đã xóa hết ghi chú; bạn mở lại mục Ghi chú sau ít phút, chưa cần gửi lại thao tác.');
+        } catch (e) { return this.#notesList(userId, username, this.#errorText(e, username)); }
       }
       case 'mgmt_note_add': case 'mgmt_pinned_set': case 'mgmt_note_edit': {
         const v = validateNoteText(text);
@@ -542,27 +676,30 @@ export class ManagementHandler {
           if (s.step === 'mgmt_note_add') {
             const fresh = await this.backend.listNotes({ zaloUserId: userId, username });
             if (fresh.notes.length >= NOTE_MAX_COUNT) {
-              return this.#notesList(userId, username, `Đã đủ ${NOTE_MAX_COUNT} ghi chú riêng nên chưa thêm được. Bạn xóa bớt một ghi chú rồi thêm lại nhé.`);
+              return this.#notesList(userId, username, `Đã dùng đủ ${NOTE_MAX_COUNT} ghi chú. Bạn có thể sửa hoặc xóa một ghi chú trước khi thêm mới.`);
             }
             await this.backend.createNote({ zaloUserId: userId, username, text: v.text });
             this.#log('notes.create', username);
-            return this.#notesList(userId, username, `Đã thêm ghi chú "${v.text}" cho username ${username}.`);
+            return this.#notesList(userId, username, `Đã thêm ghi chú cho username ${username}.`);
           }
           if (s.step === 'mgmt_pinned_set') {
             await this.backend.setPinned({ zaloUserId: userId, username, text: v.text });
             this.#log('pinned.save', username);
-            return this.#notesList(userId, username, `Đã ghim ghi chú "${v.text}" cho username ${username}.`);
+            return this.#notesList(userId, username, `Đã đặt ghi chú ghim cho username ${username}.`);
           }
           await this.backend.updateNote({ zaloUserId: userId, username, id: s.data.noteId, text: v.text });
           this.#log('notes.update', username);
-          return this.#notesList(userId, username, `Đã sửa ghi chú thành "${v.text}" cho username ${username}.`);
+          return this.#notesList(userId, username, `Đã cập nhật nội dung ghi chú cho username ${username}.`);
         } catch (e) { return this.#notesList(userId, username, this.#errorText(e, username)); }
       }
       case 'mgmt_note_item': {
         if (n === '0') return this.#notesList(userId, username);
         if (n === '1') {
           return this.#set(userId, 'mgmt_note_edit', { username, noteId: s.data.noteId },
-            `Bạn gửi nội dung mới cho ghi chú của username ${username} (tối đa ${NOTE_MAX_CHARS} ký tự) nhé. Gõ "hủy" để bỏ qua.`);
+            ['SỬA GHI CHÚ', '', `Username: ${username}`, '',
+              'Gửi nội dung bạn muốn đặt.',
+              `Giới hạn: ${NOTE_MAX_CHARS} ký tự.`, '',
+              'Gõ hủy để dừng và giữ nguyên dữ liệu đã lưu.'].join('\n'));
         }
         if (n === '2') {
           const g = await this.#guard(userId, username, { write: true });
@@ -570,12 +707,16 @@ export class ManagementHandler {
           try {
             await this.backend.setPinned({ zaloUserId: userId, username, text: s.data.noteText });
             this.#log('pinned.save', username);
-            return this.#notesList(userId, username, `Đã ghim ghi chú "${s.data.noteText}" cho username ${username}.`);
+            return this.#notesList(userId, username, `Đã đặt ghi chú ghim cho username ${username}.`);
           } catch (e) { return this.#notesList(userId, username, this.#errorText(e, username)); }
         }
+        if (n === '4') {
+          return this.#themePicker(userId, username, { target: 'note', noteId: s.data.noteId });
+        }
         if (n === '3') {
-          const t = [`Bạn chắc chắn xóa ghi chú "${s.data.noteText}" của username ${username}? Xóa rồi không khôi phục được.`,
-            '1. Xác nhận xóa', '0. Quay lại'].join('\n');
+          const t = ['XÓA GHI CHÚ', '', `Username: ${username}`, 'Nội dung:', s.data.noteText, '',
+            'Ghi chú sẽ bị xóa. Bot không có chức năng khôi phục thao tác này.', '',
+            '1. Xác nhận', '0. Giữ nguyên'].join('\n');
           return this.#set(userId, 'mgmt_note_delete_confirm', { username, noteId: s.data.noteId, noteText: s.data.noteText }, t);
         }
         return this.#invalid(s);
@@ -589,7 +730,7 @@ export class ManagementHandler {
           if (s.step === 'mgmt_note_delete_confirm') {
             await this.backend.deleteNote({ zaloUserId: userId, username, id: s.data.noteId });
             this.#log('notes.delete', username);
-            return this.#notesList(userId, username, `Đã xóa ghi chú "${s.data.noteText}" của username ${username}.`);
+            return this.#notesList(userId, username, `Đã xóa ghi chú của username ${username}.`);
           }
           await this.backend.deletePinned({ zaloUserId: userId, username });
           this.#log('pinned.delete', username);
@@ -603,21 +744,26 @@ export class ManagementHandler {
         const idx = Number(n);
         if (idx >= 1 && idx <= frames.length) {
           const f = frames[idx - 1];
-          const t = [`Khung "${f.name}" (${f.shots} ô ảnh) của username ${username}:`,
-            '1. Đổi tên khung', '2. Gửi ảnh xem trước (icon)', '3. Xóa khung này', '0. Quay lại'].join('\n');
-          return this.#set(userId, 'mgmt_frame_item', { username, frameId: f.id, frameName: f.name }, t);
+          const t = ['CHI TIẾT KHUNG ẢNH', '', `Username: ${username}`,
+            `Tên khung: ${f.name}`, `Số ô ảnh: ${f.shots}`,
+            `Ảnh xem trước: ${f.hasPreview ? 'Đã có' : 'Chưa có'}`, '',
+            '1. Đổi tên khung', '2. Thêm hoặc đổi ảnh xem trước', '3. Xóa khung', '', '0. Quay lại'].join('\n');
+          return this.#set(userId, 'mgmt_frame_item', { username, frameId: f.id, frameName: f.name, shots: f.shots }, t);
         }
         if (idx === frames.length + 1) {
           return this.#set(userId, 'mgmt_frame_name', { username },
-            `Bạn gửi tên khung mới cho username ${username} nhé. Gõ "hủy" để bỏ qua.`);
+            ['THÊM KHUNG — ĐẶT TÊN', '', `Username: ${username}`, '',
+              'Gửi tên khung bạn muốn đặt.',
+              'Độ dài: 1–120 ký tự.', '',
+              'Gõ hủy để dừng.'].join('\n'));
         }
         return this.#invalid(s);
       }
       case 'mgmt_frame_name': {
         const name = text.trim();
-        if (!name || name.length > 120) return ['Tên khung cần từ 1 đến 120 ký tự. Bạn gửi lại nhé.', s.lastPrompt];
-        const t = [`Khung "${name}" cho username ${username} có mấy ô ảnh?`,
-          '1. 1 ô', '2. 2 ô', '3. 3 ô', '4. 4 ô', '0. Quay lại'].join('\n');
+        if (!name || name.length > 120) return ['Tên khung chưa hợp lệ. Vui lòng nhập từ 1 đến 120 ký tự.', s.lastPrompt];
+        const t = ['THÊM KHUNG — CHỌN SỐ Ô ẢNH', '', `Tên khung: ${name}`, '',
+          '1. Một ô ảnh', '2. Hai ô ảnh', '3. Ba ô ảnh', '4. Bốn ô ảnh', '', '0. Quay lại'].join('\n');
         return this.#set(userId, 'mgmt_frame_shots', { username, name }, t);
       }
       case 'mgmt_frame_shots': {
@@ -625,10 +771,15 @@ export class ManagementHandler {
         const shots = Number(n);
         if (![1, 2, 3, 4].includes(shots)) return this.#invalid(s);
         const t = [
-          `Bạn gửi file PNG của khung "${s.data.name}" (${shots} ô) cho username ${username} nhé.`,
-          'Yêu cầu: PNG đúng 1080×1080, nền trong suốt (RGBA), file thật nhẹ (khoảng dưới 6 KB; dữ liệu gửi đi giới hạn khoảng 8,5 KB).',
-          'Hãy gửi dạng file để giữ nguyên PNG gốc; gửi dạng ảnh qua Zalo thường bị đổi thành JPG và mất trong suốt.',
-          'Gõ "hủy" để bỏ qua.',
+          'THÊM KHUNG — GỬI TỆP', '',
+          `Username: ${username}`,
+          `Tên khung: ${s.data.name}`,
+          `Số ô ảnh: ${shots}`, '',
+          'Gửi tệp PNG gốc, kích thước 1080 × 1080 px.',
+          'Các ô chụp ảnh cần trong suốt; phần viền và họa tiết giữ nguyên thiết kế.', '',
+          'Chọn gửi dưới dạng tệp để giữ chất lượng và độ trong suốt.',
+          'Bot sẽ kiểm tra tệp trước khi lưu.', '',
+          'Gõ hủy để dừng.',
         ].join('\n');
         return this.#set(userId, 'mgmt_frame_file', { username, name: s.data.name, shots }, t);
       }
@@ -636,19 +787,23 @@ export class ManagementHandler {
         const dl = await this.#downloadAttachment(userId, username, event);
         if (dl.error) return [dl.error, s.lastPrompt];
         const v = validateFrameImage(dl.bytes, { name: s.data.name, shots: s.data.shots });
-        if (!v.ok) return [v.error, 'Bạn gửi lại file đúng yêu cầu, hoặc gõ "hủy" nhé.'];
+        if (!v.ok) return [v.error, 'Bạn gửi lại tệp đúng yêu cầu, hoặc gõ hủy để dừng.'];
         const t = [
-          `Kiểm tra trước khi lưu khung cho username ${username}:`,
-          `Tên khung: ${s.data.name}`, `Số ô ảnh: ${s.data.shots}`,
-          `Ảnh: PNG ${v.info.width}×${v.info.height}, có nền trong suốt, file ${(v.fileBytes / 1024).toFixed(1)} KB (dữ liệu gửi đi khoảng ${(v.bodyBytes / 1024).toFixed(1)} KB).`,
-          'Mình giữ nguyên file của bạn, không tự sửa/thu nhỏ.',
-          '1. Xác nhận lưu khung', '0. Hủy',
+          'KIỂM TRA KHUNG TRƯỚC KHI LƯU', '',
+          `Username: ${username}`,
+          `Tên khung: ${s.data.name}`,
+          `Số ô ảnh: ${s.data.shots}`,
+          `Kích thước: ${v.info.width} × ${v.info.height} px`,
+          `Dung lượng tệp: ${(v.fileBytes / 1024).toFixed(1)} KB`,
+          'Kiểm tra định dạng: đạt',
+          'Độ trong suốt: đạt', '',
+          '1. Lưu khung', '0. Quay lại',
         ].join('\n');
         return this.#set(userId, 'mgmt_frame_confirm',
           { username, name: s.data.name, shots: s.data.shots, bytes: dl.bytes }, t);
       }
       case 'mgmt_frame_confirm': {
-        if (n === '0') return this.#framesList(userId, username, 'Đã hủy, mình chưa lưu khung nào.');
+        if (n === '0') return this.#framesList(userId, username, 'Đã dừng thêm khung. Chưa có khung mới nào được lưu.');
         if (n !== '1') return this.#invalid(s);
         const g = await this.#guard(userId, username, { write: true });
         if (g.error) return this.#framesList(userId, username, g.error);
@@ -658,9 +813,10 @@ export class ManagementHandler {
             imageBase64: Buffer.from(s.data.bytes).toString('base64'),
           });
           this.#log('frames.upload', username);
-          const t = [`Đã lưu khung "${frame.name}" (${frame.shots} ô) cho username ${username}.`,
-            'Bạn có muốn gửi thêm ảnh xem trước (icon) cho khung này không?',
-            '1. Gửi ảnh xem trước', '0. Xong'].join('\n');
+          const t = ['ĐÃ LƯU KHUNG', '', `Username: ${username}`,
+            `Tên khung: ${frame.name}`, `Số ô ảnh: ${frame.shots}`, '',
+            'Bạn có muốn thêm ảnh xem trước cho khung này?', '',
+            '1. Thêm ảnh xem trước', '0. Về danh sách khung'].join('\n');
           return this.#set(userId, 'mgmt_frame_preview_offer', { username, frameId: frame.id, frameName: frame.name }, t);
         } catch (e) { return this.#framesList(userId, username, this.#errorText(e, username)); }
       }
@@ -673,7 +829,7 @@ export class ManagementHandler {
         const dl = await this.#downloadAttachment(userId, username, event);
         if (dl.error) return [dl.error, s.lastPrompt];
         const v = validatePreviewImage(dl.bytes);
-        if (!v.ok) return [v.error, 'Bạn gửi lại ảnh đúng yêu cầu, hoặc gõ "hủy" nhé.'];
+        if (!v.ok) return [v.error, 'Bạn gửi lại ảnh đúng yêu cầu, hoặc gõ hủy để bỏ qua bước này.'];
         const g = await this.#guard(userId, username, { write: true });
         if (g.error) return this.#framesList(userId, username, g.error);
         try {
@@ -683,33 +839,33 @@ export class ManagementHandler {
           });
           this.#log('frames.preview', username);
           return this.#framesList(userId, username, r.previewWarning
-            ? `Khung "${s.data.frameName}" đã giữ nguyên nhưng ảnh xem trước chưa lưu được. Bạn thử lại sau nhé.`
-            : `Đã lưu ảnh xem trước cho khung "${s.data.frameName}" của username ${username}.`);
+            ? `Chưa lưu được ảnh xem trước. Khung “${s.data.frameName}” đã lưu vẫn được giữ lại. Bạn có thể thử lại bước ảnh xem trước.`
+            : `Đã lưu ảnh xem trước cho khung “${s.data.frameName}”.`);
         } catch (e) { return this.#framesList(userId, username, this.#errorText(e, username)); }
       }
       case 'mgmt_frame_item': {
         if (n === '0') return this.#framesList(userId, username);
         if (n === '1') {
           return this.#set(userId, 'mgmt_frame_rename', { username, frameId: s.data.frameId, frameName: s.data.frameName },
-            `Bạn gửi tên mới cho khung "${s.data.frameName}" của username ${username} nhé. Gõ "hủy" để bỏ qua.`);
+            `Gửi tên mới cho khung “${s.data.frameName}” của username ${username}. Gõ hủy để giữ tên hiện tại.`);
         }
         if (n === '2') return this.#awaitPreview(userId, username, s.data.frameId, s.data.frameName);
         if (n === '3') {
-          const t = [`Bạn chắc chắn xóa khung "${s.data.frameName}" của username ${username}? Xóa rồi không khôi phục được.`,
-            '1. Xác nhận xóa', '0. Quay lại'].join('\n');
+          const t = [`Bạn muốn xóa khung “${s.data.frameName}” của username ${username}? Bot không có chức năng khôi phục khung đã xóa.`,
+            '', '1. Xác nhận', '0. Giữ nguyên'].join('\n');
           return this.#set(userId, 'mgmt_frame_delete_confirm', { username, frameId: s.data.frameId, frameName: s.data.frameName }, t);
         }
         return this.#invalid(s);
       }
       case 'mgmt_frame_rename': {
         const name = text.trim();
-        if (!name || name.length > 120) return ['Tên khung cần từ 1 đến 120 ký tự. Bạn gửi lại nhé.', s.lastPrompt];
+        if (!name || name.length > 120) return ['Tên khung chưa hợp lệ. Vui lòng nhập từ 1 đến 120 ký tự.', s.lastPrompt];
         const g = await this.#guard(userId, username, { write: true });
         if (g.error) return this.#framesList(userId, username, g.error);
         try {
           await this.backend.updateFrame({ zaloUserId: userId, username, id: s.data.frameId, name });
           this.#log('frames.update', username);
-          return this.#framesList(userId, username, `Đã đổi tên khung thành "${name}" cho username ${username}.`);
+          return this.#framesList(userId, username, `Đã đổi tên khung thành “${name}” cho username ${username}.`);
         } catch (e) { return this.#framesList(userId, username, this.#errorText(e, username)); }
       }
       case 'mgmt_frame_delete_confirm': {
@@ -720,7 +876,7 @@ export class ManagementHandler {
         try {
           await this.backend.deleteFrame({ zaloUserId: userId, username, id: s.data.frameId });
           this.#log('frames.delete', username);
-          return this.#framesList(userId, username, `Đã xóa khung "${s.data.frameName}" của username ${username}.`);
+          return this.#framesList(userId, username, `Đã xóa khung “${s.data.frameName}” của username ${username}.`);
         } catch (e) { return this.#framesList(userId, username, this.#errorText(e, username)); }
       }
       // ----- widget / reaction / streak -----
@@ -728,29 +884,35 @@ export class ManagementHandler {
         if (n === '0') return back();
         const idx = Number(n);
         if (idx === s.data.fields.length + 1) {
-          const t = [`Bạn chắc chắn đặt lại toàn bộ Widget, Reaction và Streak của username ${username} về mặc định?`,
-            'Thao tác này xóa cả ba nhóm cài đặt cùng lúc và không khôi phục được.',
-            '1. Xác nhận đặt lại tất cả', '0. Quay lại'].join('\n');
+          const t = ['ĐẶT LẠI CÀI ĐẶT HIỂN THỊ', '', `Username: ${username}`, '',
+            'Thao tác này đưa Widget, Reaction và Streak về mặc định.',
+            'Các giá trị đã tùy chỉnh sẽ bị thay thế. Bot không có chức năng khôi phục thao tác này.', '',
+            '1. Xác nhận đặt lại cả ba nhóm', '0. Giữ nguyên'].join('\n');
           return this.#set(userId, 'mgmt_prefs_reset_confirm', { username }, t);
         }
         const f = s.data.fields[idx - 1];
         if (!f) return this.#invalid(s);
         const enums = { widget_mode: WIDGET_MODES, widget_theme: WIDGET_THEMES, count_preset: COUNT_PRESETS };
         if (enums[f.field]) {
-          const lines = [`${f.label} cho username ${username} — bạn chọn giá trị mới:`];
+          const lines = [f.label.toUpperCase(), '', `Username: ${username}`, '', 'Chọn giá trị mới:'];
           enums[f.field].forEach((v, i) => lines.push(`${i + 1}. ${v}`));
-          lines.push('0. Quay lại');
+          lines.push('', '0. Quay lại');
           return this.#set(userId, 'mgmt_pref_enum', { username, field: f.field, label: f.label, options: enums[f.field] }, lines.join('\n'));
         }
         if (f.field === 'tet_countdown') {
-          const t = [`Đếm ngược Tết cho username ${username}:`, '1. Bật', '2. Tắt', '0. Quay lại'].join('\n');
+          const t = ['ĐẾM NGƯỢC TẾT', '', `Username: ${username}`, '', '1. Bật', '2. Tắt', '', '0. Quay lại'].join('\n');
           return this.#set(userId, 'mgmt_pref_bool', { username, field: f.field, label: f.label }, t);
         }
         const isDate = ['birthday', 'love_date', 'custom_event_date'].includes(f.field);
         return this.#set(userId, 'mgmt_pref_input', { username, field: f.field, label: f.label },
           isDate
-            ? `Bạn gửi ${f.label.toLowerCase()} cho username ${username} theo mẫu ngày/tháng/năm, ví dụ 14/02/2024 nhé. Gõ "hủy" để bỏ qua.`
-            : `Bạn gửi ${f.label.toLowerCase()} cho username ${username} (tối đa 200 ký tự) nhé. Gõ "hủy" để bỏ qua.`);
+            ? [f.label.toUpperCase(), '', `Username: ${username}`, '',
+                'Gửi ngày theo mẫu ngày/tháng/năm.',
+                'Ví dụ: 14/02/2024.', '',
+                'Gõ hủy để giữ nguyên dữ liệu đã lưu.'].join('\n')
+            : [f.label.toUpperCase(), '', `Username: ${username}`, '',
+                'Gửi nội dung mới, tối đa 200 ký tự.', '',
+                'Gõ hủy để giữ nguyên dữ liệu đã lưu.'].join('\n'));
       }
       case 'mgmt_pref_enum': {
         if (n === '0') return this.#widget(userId, username);
@@ -774,19 +936,31 @@ export class ManagementHandler {
         const g = await this.#guard(userId, username, { write: true });
         if (g.error) return this.#menu(userId, username, g.error);
         if (typeof this.backend.resetPreferences !== 'function') {
-          return this.#menu(userId, username, 'Đặt lại toàn bộ chưa được nối trong bot. Bạn dùng website giúp mình nhé.');
+          return this.#menu(userId, username, 'Chức năng này hiện chưa khả dụng. Bạn có thể liên hệ hỗ trợ; bot chưa thực hiện thay đổi nào.');
         }
         try {
           await this.backend.resetPreferences({ zaloUserId: userId, username });
           this.#log('preferences.reset', username);
-          return this.#menu(userId, username, `Đã đặt lại Widget/Reaction/Streak của username ${username} về mặc định.`);
+          return this.#menu(userId, username, `Đã đưa Widget, Reaction và Streak của username ${username} về mặc định.`);
         } catch (e) { return this.#menu(userId, username, this.#errorText(e, username)); }
       }
       case 'mgmt_reaction': {
         if (n === '0') return back();
+        if (Number(n) === REACTION_PRESETS.length + 1) {
+          return this.#set(userId, 'mgmt_reaction_custom', { username },
+            ['REACTION TỰ CHỌN EMOJI', '', `Username: ${username}`, '',
+              'Gửi 4–6 emoji, mỗi emoji cách nhau một khoảng trắng.',
+              'Ví dụ: ❤️ 😍 🔥 ✨', '',
+              'Gõ hủy để giữ nguyên bộ biểu cảm hiện tại.'].join('\n'));
+        }
         const value = REACTION_PRESETS[Number(n) - 1];
         if (!value) return this.#invalid(s);
-        return this.#savePreference(userId, username, 'reaction_preset', value, 'Reaction');
+        return this.#savePreference(userId, username, 'reaction_preset', value, 'bộ biểu cảm');
+      }
+      case 'mgmt_reaction_custom': {
+        const v = validateEmojiSet(text);
+        if (!v.ok) return [v.error, s.lastPrompt];
+        return this.#savePreference(userId, username, 'reaction_preset', v.value, 'bộ biểu cảm');
       }
       case 'mgmt_streak': {
         if (n === '0') return back();
@@ -799,11 +973,14 @@ export class ManagementHandler {
         if (n === '0') return back();
         if (n === '1') {
           return this.#set(userId, 'mgmt_gold_date_input', { username },
-            `Bạn gửi ngày tham gia Gold cho username ${username} theo mẫu ngày/tháng/năm, ví dụ 14/02/2024 (năm 1970–2100) nhé. Gõ "hủy" để bỏ qua.`);
+            ['NGÀY THAM GIA GOLD', '', `Username: ${username}`, '',
+              'Gửi ngày theo mẫu ngày/tháng/năm.',
+              'Ví dụ: 14/02/2024.', '',
+              'Gõ hủy để giữ nguyên dữ liệu đã lưu.'].join('\n'));
         }
         if (n === '2') {
-          const t = [`Bạn chắc chắn xóa ngày tham gia Gold đang đặt của username ${username}?`,
-            '1. Xác nhận xóa', '0. Quay lại'].join('\n');
+          const t = [`Xóa ngày tham gia Gold đang đặt cho username ${username}?`,
+            '', '1. Xác nhận', '0. Giữ nguyên'].join('\n');
           return this.#set(userId, 'mgmt_gold_date_reset_confirm', { username }, t);
         }
         return this.#invalid(s);
@@ -818,7 +995,7 @@ export class ManagementHandler {
           const after = await this.backend.getGoldDate({ zaloUserId: userId, username });
           this.#log('gold.save', username);
           return this.#goldDate(userId, username,
-            `Đã lưu ngày tham gia Gold cho username ${username}. Hệ thống xác nhận: ${after.date ? formatDateVN(after.date) : 'Chưa đặt'}.`);
+            `Đã cập nhật ngày tham gia Gold của username ${username} thành ${after.date ? formatDateVN(after.date) : 'Chưa đặt'}.`);
         } catch (e) { return this.#goldDate(userId, username, this.#errorText(e, username)); }
       }
       case 'mgmt_gold_date_reset_confirm': {
@@ -829,7 +1006,7 @@ export class ManagementHandler {
         try {
           await this.backend.resetGoldDate({ zaloUserId: userId, username });
           this.#log('gold.reset', username);
-          return this.#goldDate(userId, username, `Đã xóa ngày tham gia Gold của username ${username}.`);
+          return this.#goldDate(userId, username, `Đã xóa ngày tham gia Gold đang đặt cho username ${username}.`);
         } catch (e) { return this.#goldDate(userId, username, this.#errorText(e, username)); }
       }
       // ----- ai -----
@@ -837,17 +1014,22 @@ export class ManagementHandler {
         if (n === '0') return back();
         if (n === '1') {
           const lines = [
-            `Gắn/đổi khóa AI cho username ${username} thực hiện trên website đã đăng nhập: ${this.#siteUrl()}`,
-            'Đăng nhập bằng username và mã truy cập của bạn, vào mục AI để nhập khóa.',
-            'Vì an toàn, bot không nhận khóa AI qua chat và link không chứa thông tin bí mật.',
+            'CÀI ĐẶT AI TRÊN WEBSITE', '',
+            `Username: ${username}`, '',
+            `1. Mở trang quản lý: ${this.#siteUrl()}`,
+            '2. Đăng nhập bằng username và mã truy cập.',
+            '3. Vào mục AI và mở Hướng dẫn cấu hình.',
+            '4. Nhập thông tin được yêu cầu trên website, sau đó lưu.', '',
+            'Không gửi Account ID, Token hoặc khóa bí mật qua Zalo.',
           ];
           const aiGuide = this.#guide().ai;
-          if (aiGuide?.steps?.length) lines.push('', aiGuide.title, ...aiGuide.steps);
+          if (aiGuide?.steps?.length) lines.push('', aiGuide.title, '', ...aiGuide.steps);
           return this.#ai(userId, username, lines.join('\n'));
         }
         if (n === '2' && s.data.configured) {
-          const t = [`Bạn chắc chắn xóa khóa AI đang gắn cho username ${username}? Tính năng AI có thể ngừng hoạt động tới khi gắn khóa mới.`,
-            '1. Xác nhận xóa khóa AI', '0. Quay lại'].join('\n');
+          const t = ['XÓA KHÓA AI', '', `Username: ${username}`, '',
+            'AI có thể không sử dụng được cho đến khi bạn cấu hình lại.', '',
+            '1. Xác nhận xóa khóa', '0. Giữ nguyên'].join('\n');
           return this.#set(userId, 'mgmt_ai_delete_confirm', { username }, t);
         }
         return this.#invalid(s);
@@ -860,7 +1042,7 @@ export class ManagementHandler {
         try {
           await this.backend.deleteAiKey({ zaloUserId: userId, username });
           this.#log('ai.delete', username);
-          return this.#ai(userId, username, `Đã xóa khóa AI của username ${username}.`);
+          return this.#ai(userId, username, `Đã xóa khóa AI đang gắn cho username ${username}.`);
         } catch (e) { return this.#ai(userId, username, this.#errorText(e, username)); }
       }
       // ----- dns -----
@@ -874,15 +1056,19 @@ export class ManagementHandler {
             const { dnsUrl } = await this.backend.getDns({ zaloUserId: userId, username });
             this.#log('dns.get', username); // never log the URL itself
             return this.#dns(userId, username, dnsUrl
-              ? `Link DNS của username ${username} (chỉ dành cho bạn, đừng chia sẻ):\n${dnsUrl}`
-              : `Username ${username} chưa có link DNS trong hệ thống. Bạn liên hệ hỗ trợ giúp mình nhé.`);
+              ? ['LINK CÀI GOLD CỦA BẠN', '', `Username: ${username}`, '', dnsUrl, '',
+                  'Giữ riêng liên kết này. Chọn Hướng dẫn cài Gold nếu bạn cần xem từng bước.'].join('\n')
+              : `Chưa tìm thấy link cài đặt cho username ${username}. Vui lòng liên hệ hỗ trợ để kiểm tra.`);
           } catch (e) { return this.#dns(userId, username, this.#errorText(e, username)); }
         }
         if (n === '2') {
           const t = [
-            `Bạn chắc chắn đổi link DNS mới cho username ${username}?`,
-            'Lưu ý thật lòng: tài liệu ghi link cũ sẽ hết hiệu lực, nhưng chưa được xác minh hồ sơ đã cài trên máy có bị vô hiệu hay không. Sau khi đổi, bạn nên cài lại hồ sơ mới theo hướng dẫn.',
-            '1. Xác nhận đổi link DNS', '0. Quay lại',
+            'TẠO LINK CÀI ĐẶT MỚI', '',
+            `Username: ${username}`, '',
+            'Bạn sẽ nhận một link cài đặt mới.',
+            'Chưa xác định được tác động đến hồ sơ cũ. Bạn nên liên hệ hỗ trợ trước khi tạo lại.',
+            'Sau khi tạo, hãy xem lại hướng dẫn cài đặt được gửi kèm.', '',
+            '1. Xác nhận tạo link mới', '0. Giữ nguyên',
           ].join('\n');
           return this.#set(userId, 'mgmt_dns_rotate_confirm', { username }, t);
         }
@@ -897,27 +1083,51 @@ export class ManagementHandler {
           const { dnsUrl } = await this.backend.rotateDns({ zaloUserId: userId, username });
           this.#log('dns.rotate', username);
           return this.#dns(userId, username,
-            `Đã đổi link DNS mới cho username ${username} (chỉ dành cho bạn, đừng chia sẻ):\n${dnsUrl}\nBạn cài lại hồ sơ theo mục Hướng dẫn cài Gold nhé.`);
+            ['LINK CÀI GOLD CỦA BẠN', '', `Username: ${username}`, '',
+              `Đã tạo link cài đặt mới cho username ${username}:`, dnsUrl, '',
+              'Giữ riêng liên kết này. Chọn Hướng dẫn cài Gold để xem hướng dẫn cài lại.'].join('\n'));
         } catch (e) { return this.#dns(userId, username, this.#errorText(e, username)); }
       }
       // ----- music -----
       case 'mgmt_music': {
         if (n === '0') return back();
-        if (n === '4') {
-          return this.#music(userId, username,
-            `Tải ảnh đĩa nhạc/file âm thanh cho username ${username} chưa hỗ trợ trong bot vì chưa xác minh với nhà cung cấp (định dạng/giới hạn file chưa chắc chắn). Bạn dùng website ${this.#siteUrl()} giúp mình nhé; mình không hứa tải qua chat sẽ hiển thị trong Locket.`);
+        if (n === '4' || n === '5') {
+          const kind = n === '4' ? 'disc' : 'audio';
+          const t = [
+            kind === 'disc' ? 'TẢI ẢNH ĐĨA NHẠC' : 'TẢI ÂM THANH ĐĨA NHẠC', '',
+            `Username: ${username}`, '',
+            kind === 'disc'
+              ? 'Gửi ảnh JPG, PNG, WEBP hoặc GIF dưới dạng tệp, tối đa 4 MB.'
+              : 'Gửi tệp MP3, M4A, AAC, OGG hoặc WAV dưới dạng tệp, tối đa 4 MB.',
+            'Bot kiểm tra định dạng và dung lượng trước khi gửi.',
+            'Lưu ý: giới hạn của hệ thống và việc hiển thị trong Locket chưa được xác minh đầy đủ; ' +
+              'bot chỉ báo đã nhận khi hệ thống xác nhận, không hứa chắc hiển thị.', '',
+            'Gõ hủy để dừng.',
+          ].join('\n');
+          return this.#set(userId, 'mgmt_music_file', { username, kind }, t);
+        }
+        if (n === '6' || n === '7') {
+          const kind = n === '6' ? 'disc' : 'audio';
+          const t = [kind === 'disc' ? 'XÓA ẢNH ĐĨA NHẠC' : 'XÓA ÂM THANH ĐĨA NHẠC', '',
+            `Username: ${username}`, '',
+            kind === 'disc'
+              ? 'Ảnh đĩa nhạc đang dùng sẽ bị gỡ khỏi đĩa nhạc.'
+              : 'Âm thanh đang dùng sẽ bị gỡ khỏi đĩa nhạc.',
+            'Bot không có chức năng khôi phục thao tác này.', '',
+            '1. Xác nhận', '0. Giữ nguyên'].join('\n');
+          return this.#set(userId, 'mgmt_music_reset_confirm', { username, kind }, t);
         }
         if (n === '1') return this.#saveMusic(userId, username, { fx_enabled: !s.data.music.fx_enabled }, 'hiệu ứng đĩa nhạc');
         if (n === '2') {
-          const lines = [`Chế độ âm thanh đĩa nhạc cho username ${username} — bạn chọn:`];
-          MUSIC_AUDIO_MODES.forEach((m, i) => lines.push(`${i + 1}. ${m}`));
-          lines.push('0. Quay lại');
+          const lines = ['CHẾ ĐỘ ÂM THANH', '', `Username: ${username}`, '', 'Chọn giá trị mới:'];
+          MUSIC_AUDIO_MODES.forEach((m, i) => lines.push(`${i + 1}. ${m === 'preset' ? 'Nhạc có sẵn' : m}`));
+          lines.push('', '0. Quay lại');
           return this.#set(userId, 'mgmt_music_mode', { username, music: s.data.music }, lines.join('\n'));
         }
         if (n === '3') {
-          const lines = [`Bản nhạc có sẵn cho username ${username} — bạn chọn:`];
+          const lines = ['CHỌN NHẠC CÓ SẴN', '', `Username: ${username}`, '', 'Chọn bản nhạc bạn muốn dùng:'];
           MUSIC_PRESETS.forEach((m, i) => lines.push(`${i + 1}. ${m}`));
-          lines.push('0. Quay lại');
+          lines.push('', '0. Quay lại');
           return this.#set(userId, 'mgmt_music_preset', { username, music: s.data.music }, lines.join('\n'));
         }
         return this.#invalid(s);
@@ -927,9 +1137,9 @@ export class ManagementHandler {
         const mode = MUSIC_AUDIO_MODES[Number(n) - 1];
         if (!mode) return this.#invalid(s);
         if (mode === 'preset' && !s.data.music.preset) {
-          const lines = ['Chế độ "preset" cần chọn một bản nhạc có sẵn. Bạn chọn bản nhạc:'];
+          const lines = ['Chế độ này cần một bản nhạc có sẵn. Hãy chọn bản nhạc bên dưới để tiếp tục.', ''];
           MUSIC_PRESETS.forEach((m, i) => lines.push(`${i + 1}. ${m}`));
-          lines.push('0. Quay lại');
+          lines.push('', '0. Quay lại');
           return this.#set(userId, 'mgmt_music_preset', { username, music: s.data.music, withMode: true }, lines.join('\n'));
         }
         return this.#saveMusic(userId, username, { audio_mode: mode }, 'chế độ âm thanh đĩa nhạc');
@@ -941,6 +1151,63 @@ export class ManagementHandler {
         const fields = s.data.withMode ? { audio_mode: 'preset', preset } : { preset };
         return this.#saveMusic(userId, username, fields, 'bản nhạc đĩa nhạc');
       }
+      case 'mgmt_music_file': {
+        const dl = await this.#downloadAttachment(userId, username, event, MUSIC_UPLOAD_MAX_BYTES);
+        if (dl.error) return [dl.error, s.lastPrompt];
+        const v = validateMusicFile(dl.bytes, s.data.kind);
+        if (!v.ok) return [v.error, 'Bạn gửi lại tệp đúng yêu cầu, hoặc gõ hủy để dừng.'];
+        const t = [
+          'KIỂM TRA TỆP TRƯỚC KHI GỬI', '',
+          `Username: ${username}`,
+          `Loại tệp: ${s.data.kind === 'disc' ? 'Ảnh đĩa nhạc' : 'Âm thanh đĩa nhạc'}`,
+          `Định dạng: ${v.format}`,
+          `Dung lượng: ${(dl.bytes.length / 1024).toFixed(1)} KB`,
+          'Kiểm tra định dạng: đạt', '',
+          'Hệ thống chưa xác minh đầy đủ giới hạn và hiển thị trong Locket; ' +
+            'nếu hệ thống từ chối, bot sẽ báo đúng như vậy.', '',
+          '1. Gửi tệp', '0. Quay lại',
+        ].join('\n');
+        return this.#set(userId, 'mgmt_music_file_confirm',
+          { username, kind: s.data.kind, bytes: dl.bytes }, t);
+      }
+      case 'mgmt_music_file_confirm': {
+        if (n === '0') return this.#music(userId, username, 'Đã dừng tải tệp. Chưa có tệp mới nào được gửi.');
+        if (n !== '1') return this.#invalid(s);
+        const g = await this.#guard(userId, username, { write: true });
+        if (g.error) return this.#music(userId, username, g.error);
+        try {
+          const fileBase64 = Buffer.from(s.data.bytes).toString('base64');
+          if (s.data.kind === 'disc') {
+            await this.backend.uploadMusicDisc({ zaloUserId: userId, username, fileBase64 });
+            this.#log('music.disc', username);
+          } else {
+            await this.backend.uploadMusicAudio({ zaloUserId: userId, username, fileBase64 });
+            this.#log('music.audio', username);
+          }
+          await this.backend.getMusic({ zaloUserId: userId, username }); // read-back state
+          return this.#music(userId, username,
+            `Hệ thống đã nhận ${s.data.kind === 'disc' ? 'ảnh' : 'âm thanh'} đĩa nhạc của username ${username}. ` +
+            'Việc hiển thị trong Locket chưa được xác minh đầy đủ; bạn mở Locket kiểm tra giúp mình nhé.');
+        } catch (e) { return this.#music(userId, username, this.#errorText(e, username)); }
+      }
+      case 'mgmt_music_reset_confirm': {
+        if (n === '0') return this.#music(userId, username);
+        if (n !== '1') return this.#invalid(s);
+        const g = await this.#guard(userId, username, { write: true });
+        if (g.error) return this.#music(userId, username, g.error);
+        try {
+          if (s.data.kind === 'disc') {
+            await this.backend.resetMusicDisc({ zaloUserId: userId, username });
+            this.#log('music.reset-disc', username);
+          } else {
+            await this.backend.resetMusicAudio({ zaloUserId: userId, username });
+            this.#log('music.reset-audio', username);
+          }
+          await this.backend.getMusic({ zaloUserId: userId, username });
+          return this.#music(userId, username,
+            `Đã gỡ ${s.data.kind === 'disc' ? 'ảnh' : 'âm thanh'} đĩa nhạc đang dùng của username ${username}.`);
+        } catch (e) { return this.#music(userId, username, this.#errorText(e, username)); }
+      }
       // ----- bonus -----
       case 'mgmt_bonus': {
         if (n === '0') return back();
@@ -948,8 +1215,9 @@ export class ManagementHandler {
         if (!app) return this.#invalid(s);
         const current = s.data.apps?.[app.id];
         const target = current !== true;
-        const t = [`Bạn chắc chắn ${target ? 'bật' : 'tắt'} ${app.label} tặng kèm cho username ${username}?`,
-          '1. Xác nhận', '0. Quay lại'].join('\n');
+        const t = ['XÁC NHẬN THAY ĐỔI ỨNG DỤNG', '', `Username: ${username}`,
+          `Ứng dụng: ${app.label}`, `Thao tác: ${target ? 'Bật' : 'Tắt'}`, '',
+          '1. Xác nhận', '0. Giữ nguyên'].join('\n');
         return this.#set(userId, 'mgmt_bonus_confirm', { username, app: app.id, label: app.label, enabled: target }, t);
       }
       case 'mgmt_bonus_confirm': {
@@ -963,10 +1231,10 @@ export class ManagementHandler {
           this.#log('bonus.set', username);
           if (apps?.[s.data.app] !== s.data.enabled) {
             return this.#bonus(userId, username,
-              `Cần kiểm tra: hệ thống chưa xác nhận trạng thái ${s.data.label} của username ${username}. Bạn mở lại mục này sau ít phút nhé.`);
+              `Thay đổi đang được kiểm tra. Chưa thể xác nhận trạng thái ${s.data.label} của username ${username}. Bạn có thể tải lại thông tin; chưa cần gửi lại thao tác.`);
           }
           return this.#bonus(userId, username,
-            `Đã ${s.data.enabled ? 'bật' : 'tắt'} ${s.data.label} tặng kèm cho username ${username}.`);
+            `Đã cập nhật ứng dụng ${s.data.label} cho username ${username}. Trạng thái: ${s.data.enabled ? 'Bật' : 'Tắt'}.`);
         } catch (e) { return this.#bonus(userId, username, this.#errorText(e, username)); }
       }
       default:
@@ -974,11 +1242,23 @@ export class ManagementHandler {
     }
   }
 
+  #themePicker(userId, username, data) {
+    const lines = ['ĐỔI MÀU NỀN GHI CHÚ', '', `Username: ${username}`,
+      data.target === 'pinned' ? 'Áp dụng cho: ghi chú ghim' : 'Áp dụng cho: ghi chú đã chọn',
+      '', 'Chọn màu nền:'];
+    NOTE_THEMES.forEach((theme, i) => lines.push(`${i + 1}. ${theme.label}`));
+    lines.push('', '0. Quay lại');
+    return this.#set(userId, 'mgmt_note_theme', { username, ...data }, lines.join('\n'));
+  }
+
   #awaitPreview(userId, username, frameId, frameName) {
     const t = [
-      `Bạn gửi ảnh xem trước (icon) cho khung "${frameName}" của username ${username} nhé.`,
-      'Ảnh PNG/JPG/WEBP thật nhẹ (khoảng dưới 6 KB; dữ liệu gửi đi giới hạn khoảng 8,5 KB). Gửi dạng file để giữ nguyên chất lượng.',
-      'Gõ "hủy" để bỏ qua.',
+      'ẢNH XEM TRƯỚC CỦA KHUNG', '',
+      `Username: ${username}`,
+      `Tên khung: ${frameName}`, '',
+      'Gửi ảnh PNG, JPG hoặc WEBP dưới dạng tệp.',
+      'Đây là ảnh đại diện giúp bạn nhận biết khung trong danh sách.', '',
+      'Gõ hủy để bỏ qua bước này. Khung đã lưu vẫn được giữ lại.',
     ].join('\n');
     return this.#set(userId, 'mgmt_frame_preview_file', { username, frameId, frameName }, t);
   }
@@ -994,7 +1274,7 @@ export class ManagementHandler {
     this.#log('music.save', username);
     const confirmed = Object.entries(fields).every(([k, v]) => after[k] === v);
     return this.#music(userId, username, confirmed
-      ? `Đã lưu ${label} cho username ${username} và hệ thống đã xác nhận khi đọc lại.`
-      : `Cần kiểm tra: hệ thống chưa xác nhận ${label} của username ${username} khi đọc lại. Bạn mở lại mục Đĩa nhạc sau ít phút nhé.`);
+      ? `Đã cập nhật ${label} của username ${username}.`
+      : `Thay đổi đang được kiểm tra. Chưa thể xác nhận ${label} của username ${username}. Bạn có thể tải lại thông tin; chưa cần gửi lại thao tác.`);
   }
 }

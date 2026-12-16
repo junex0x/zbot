@@ -12,16 +12,14 @@ export const DEFAULT_CONFIG = Object.freeze({
   adminContactUrl: 'https://zalo.me/0783993549',
   customerSiteUrl: 'https://hinalkg12.vercel.app',
   adminSiteUrl: '', // optional, only used inside owner notifications
-  greeting: 'Chào bạn, mình là bot hỗ trợ Locket Studio.',
-  menuIntro: 'Bạn muốn làm gì? Nhấn số tương ứng nhé:',
+  greeting: 'Chào bạn, đây là trợ lý Locket Studio. Bạn có thể dùng thử Gold 24 giờ, quản lý Locket và xem hướng dẫn ngay tại đây.',
+  menuIntro: 'Gửi số tương ứng với mục bạn muốn mở.',
   faqText: '',
   trialBenefits: [
-    'Trải nghiệm Locket Gold trong 24 giờ',
-    'Không cần chuyển khoản',
+    'Trải nghiệm Locket Gold trong 24 giờ, không cần chuyển khoản.',
   ],
   trialConditions: [
-    'Mỗi username chỉ kích hoạt dùng thử theo điều kiện của hệ thống',
-    'Sau 24 giờ, gói dùng thử sẽ hết hạn',
+    'Áp dụng theo điều kiện của hệ thống cho từng username. Thời điểm hết hạn được thông báo sau khi kích hoạt thành công.',
   ],
   // Guide content comes ONLY from here (admin-configured). Empty = not configured;
   // the bot must say so instead of inventing steps/DNS/links.
@@ -32,7 +30,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     maintenanceMode: false,
     notifications: true,
   },
-  maintenanceMessage: 'Bot đang bảo trì, bạn quay lại sau ít phút nhé. Nếu cần gấp, hãy liên hệ hỗ trợ.',
+  maintenanceMessage: 'Locket Studio đang bảo trì chức năng này. Bạn có thể quay lại sau hoặc liên hệ admin nếu cần hỗ trợ.',
   // Per-group in-bot personalization/management switches (shared with the
   // management module; only an explicit false disables a group). Admin
   // config_sync may use the alias photobooth -> frames (mapped in poller).
@@ -42,11 +40,13 @@ export const DEFAULT_CONFIG = Object.freeze({
     bonus: true, guide: true, unsupported: true,
   },
   personalizationGroupLabels: {
-    account: 'Thông tin tài khoản', notes: 'Ghi chú', frames: 'Khung Photobooth',
-    widget: 'Widget', reaction: 'Reaction', streak: 'Streak',
-    goldDate: 'Ngày tham gia Gold', ai: 'AI', dns: 'DNS', music: 'Đĩa nhạc',
-    bonus: 'Ứng dụng tặng kèm', guide: 'Hướng dẫn cài Gold',
-    unsupported: 'Tính năng chưa hỗ trợ trong bot',
+    account: 'Thông tin chi tiết', notes: 'Ghi chú', frames: 'Khung ảnh Photobooth',
+    widget: 'Widget — thông tin và ngày kỷ niệm', reaction: 'Reaction — biểu cảm',
+    streak: 'Streak — kiểu hiển thị',
+    goldDate: 'Ngày tham gia Gold', ai: 'AI — trạng thái và cài đặt',
+    dns: 'Hồ sơ cài Gold (DNS)', music: 'Đĩa nhạc',
+    bonus: 'Ứng dụng đi kèm', guide: 'Hướng dẫn cài Gold',
+    unsupported: 'Tính năng khác và hỗ trợ',
   },
   // Approved Gold guide for the management module (iPhone/troubleshooting/AI
   // verbatim; android stays null until approved content exists — never invent).

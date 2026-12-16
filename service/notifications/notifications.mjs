@@ -49,7 +49,9 @@ export class NotificationQueue {
 
   render(item) {
     const p = item.payload;
-    const lines = [`[${TITLES[item.eventType] ?? item.eventType}]`];
+    const isOrder = !['supportRequest', 'disconnect'].includes(item.eventType);
+    const lines = [isOrder ? 'ĐƠN LOCKET CẦN THEO DÕI' : (TITLES[item.eventType] ?? item.eventType), ''];
+    if (isOrder) lines.push(TITLES[item.eventType] ?? item.eventType);
     if (p.orderCode) lines.push(`Mã đơn: ${p.orderCode}`);
     if (p.source) lines.push(`Nguồn: ${p.source}`);
     if (p.username) lines.push(`Username: ${p.username}`);
@@ -57,8 +59,8 @@ export class NotificationQueue {
     if (p.amount !== null && p.amount !== undefined) lines.push(`Số tiền: ${formatVnd(p.amount)}`);
     if (p.status) lines.push(`Trạng thái: ${p.status}`);
     if (p.supportId) lines.push(`Mã hỗ trợ: ${p.supportId}`);
-    lines.push(`Thời gian: ${formatTimeVN(item.createdAt)}`);
-    if (this.config.adminSiteUrl) lines.push(`Admin: ${this.config.adminSiteUrl}`);
+    lines.push(`Thời điểm: ${formatTimeVN(item.createdAt)}`);
+    if (this.config.adminSiteUrl) lines.push('', 'Mở chi tiết trong admin:', this.config.adminSiteUrl);
     return lines.join('\n');
   }
 

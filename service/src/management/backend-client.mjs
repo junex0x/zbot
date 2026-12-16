@@ -15,11 +15,15 @@
 //   getAccount({zaloUserId, username})
 //     -> { username, plan, status, active, activatedAt, expiresAt,
 //          accessExpiresAt, notesCount, framesCount, eligibleTrial, eligibleBuy }
-//   listNotes -> { notes: [{id, text, theme?}], pinned: {text}|null, max: 20 }
-//   createNote({text}) -> { note }        updateNote({id, text}) -> { note }
-//   deleteNote({id}) -> { ok:true }
-//   setPinned({text}) -> { pinned }       deletePinned() -> { ok:true }
-//   listFrames -> { frames: [{id, name, shots, hasPreview, createdAt}] }
+//   listNotes -> { notes: [{id, text, theme?, snow?}], pinned: {text, theme?, snow?}|null, max: 20 }
+//   createNote({text, theme?, snow?}) -> { note }
+//   updateNote({id, text, theme?, snow?}) -> { note }
+//   deleteNote({id}) -> { ok:true }       clearNotes() -> { ok:true }
+//   setNotesEffect({snow}) -> { ok:true } // snow effect for all notes
+//   setPinned({text, theme?, snow?}) -> { pinned }  deletePinned() -> { ok:true }
+//   setPinnedEffect({snow}) -> { ok:true }
+//   listFrames -> { frames: [{id, name, shots, hasPreview, createdAt}],
+//                   quota?: {limits: {1..4: n}, maxTotal, used, remaining} }
 //   uploadFrame({name, shots, imageBase64}) -> { frame }   // JSON only
 //   uploadFramePreview({id, previewImageBase64}) -> { ok:true, previewWarning? }
 //   updateFrame({id, name}) -> { frame }  deleteFrame({id}) -> { ok:true }
@@ -31,6 +35,8 @@
 //   getDns -> { dnsUrl }                   rotateDns() -> { dnsUrl }
 //   getMusic -> { fx_enabled, audio_mode, preset }        // Tier C
 //   saveMusic({fields}) -> { music }                      // Tier C, read-back
+//   uploadMusicDisc({fileBase64}) / uploadMusicAudio({fileBase64})  // Tier C
+//   resetMusicDisc() / resetMusicAudio() -> { ok:true }   // Tier C
 //   getBonusApps -> { apps: {youtube: bool|null, ...} }   // Tier C
 //   setBonusApp({app, enabled}) -> { apps }               // Tier C, read-back
 //
@@ -128,24 +134,39 @@ export class MockManagementBackend {
     this.#guard(zaloUserId, username);
     return { notes: structuredClone(this.notes.get(username) ?? []), pinned: this.pinned.get(username) ?? null, max: 20 };
   }
-  async createNote({ zaloUserId, username, text }) {
-    this.#record('createNote', { zaloUserId, username, text });
+  async createNote({ zaloUserId, username, text, theme, snow }) {
+    this.#record('createNote', { zaloUserId, username, text, theme, snow });
     this.#guard(zaloUserId, username, { write: true });
     const list = this.notes.get(username) ?? [];
     if (list.length >= 20) throw err('QUOTA_FULL', 'Đã đủ 20 ghi chú riêng. Bạn xóa bớt một ghi chú rồi thêm lại nhé.');
     if (String(text).length > 46) throw err('INVALID_INPUT', 'Ghi chú vượt 46 ký tự.');
-    const note = { id: `note_${++this.seq}`, text };
+    const note = { id: `note_${++this.seq}`, text,
+      ...(theme !== undefined ? { theme } : {}), ...(snow !== undefined ? { snow } : {}) };
     list.push(note); this.notes.set(username, list);
     return { note: { ...note } };
   }
-  async updateNote({ zaloUserId, username, id, text }) {
-    this.#record('updateNote', { zaloUserId, username, id, text });
+  async updateNote({ zaloUserId, username, id, text, theme, snow }) {
+    this.#record('updateNote', { zaloUserId, username, id, text, theme, snow });
     this.#guard(zaloUserId, username, { write: true });
     const note = (this.notes.get(username) ?? []).find((n) => n.id === id);
     if (!note) throw err('NOT_FOUND', 'Không tìm thấy ghi chú này. Danh sách có thể đã thay đổi, bạn mở lại nhé.');
     if (String(text).length > 46) throw err('INVALID_INPUT', 'Ghi chú vượt 46 ký tự.');
     note.text = text;
+    if (theme !== undefined) note.theme = theme;
+    if (snow !== undefined) note.snow = snow;
     return { note: { ...note } };
+  }
+  async clearNotes({ zaloUserId, username }) {
+    this.#record('clearNotes', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    this.notes.set(username, []);
+    return { ok: true };
+  }
+  async setNotesEffect({ zaloUserId, username, snow }) {
+    this.#record('setNotesEffect', { zaloUserId, username, snow });
+    this.#guard(zaloUserId, username, { write: true });
+    for (const note of this.notes.get(username) ?? []) note.snow = snow;
+    return { ok: true };
   }
   async deleteNote({ zaloUserId, username, id }) {
     this.#record('deleteNote', { zaloUserId, username, id });
@@ -156,12 +177,22 @@ export class MockManagementBackend {
     list.splice(i, 1);
     return { ok: true };
   }
-  async setPinned({ zaloUserId, username, text }) {
-    this.#record('setPinned', { zaloUserId, username, text });
+  async setPinned({ zaloUserId, username, text, theme, snow }) {
+    this.#record('setPinned', { zaloUserId, username, text, theme, snow });
     this.#guard(zaloUserId, username, { write: true });
     if (String(text).length > 46) throw err('INVALID_INPUT', 'Ghi chú ghim vượt 46 ký tự.');
-    this.pinned.set(username, { text });
-    return { pinned: { text } };
+    const pinned = { text, ...(theme !== undefined ? { theme } : {}),
+      ...(snow !== undefined ? { snow } : {}) };
+    this.pinned.set(username, pinned);
+    return { pinned: { ...pinned } };
+  }
+  async setPinnedEffect({ zaloUserId, username, snow }) {
+    this.#record('setPinnedEffect', { zaloUserId, username, snow });
+    this.#guard(zaloUserId, username, { write: true });
+    const pinned = this.pinned.get(username);
+    if (!pinned) throw err('NOT_FOUND', 'Chưa có ghi chú ghim để đổi hiệu ứng.');
+    pinned.snow = snow;
+    return { ok: true };
   }
   async deletePinned({ zaloUserId, username }) {
     this.#record('deletePinned', { zaloUserId, username });
@@ -173,7 +204,14 @@ export class MockManagementBackend {
   async listFrames({ zaloUserId, username }) {
     this.#record('listFrames', { zaloUserId, username });
     this.#guard(zaloUserId, username);
-    return { frames: structuredClone(this.frames.get(username) ?? []) };
+    const frames = structuredClone(this.frames.get(username) ?? []);
+    // frameQuota option mirrors the backend contract quota; null = unknown.
+    const quota = this.frameQuota === null ? undefined : {
+      limits: { 1: this.frameQuota, 2: this.frameQuota, 3: this.frameQuota, 4: this.frameQuota },
+      maxTotal: this.frameQuota * 4, used: frames.length,
+      remaining: Math.max(0, this.frameQuota * 4 - frames.length),
+    };
+    return { frames, ...(quota ? { quota } : {}) };
   }
   async uploadFrame({ zaloUserId, username, name, shots, imageBase64 }) {
     this.#record('uploadFrame', { zaloUserId, username, name, shots, imageBase64 });
@@ -295,6 +333,37 @@ export class MockManagementBackend {
     return { music: { ...next } };
   }
 
+  async uploadMusicDisc({ zaloUserId, username, fileBase64 }) {
+    this.#record('uploadMusicDisc', { zaloUserId, username, fileBase64 });
+    this.#guard(zaloUserId, username, { write: true });
+    if (!fileBase64) throw err('INVALID_IMAGE', 'Ảnh đĩa nhạc không hợp lệ.');
+    const music = this.music.get(username) ?? { fx_enabled: false, audio_mode: 'auto', preset: null };
+    music.disc = true; this.music.set(username, music);
+    return { ok: true };
+  }
+  async uploadMusicAudio({ zaloUserId, username, fileBase64 }) {
+    this.#record('uploadMusicAudio', { zaloUserId, username, fileBase64 });
+    this.#guard(zaloUserId, username, { write: true });
+    if (!fileBase64) throw err('INVALID_INPUT', 'Tệp âm thanh không hợp lệ.');
+    const music = this.music.get(username) ?? { fx_enabled: false, audio_mode: 'auto', preset: null };
+    music.audio = true; this.music.set(username, music);
+    return { ok: true };
+  }
+  async resetMusicDisc({ zaloUserId, username }) {
+    this.#record('resetMusicDisc', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    const music = this.music.get(username);
+    if (music) delete music.disc;
+    return { ok: true };
+  }
+  async resetMusicAudio({ zaloUserId, username }) {
+    this.#record('resetMusicAudio', { zaloUserId, username });
+    this.#guard(zaloUserId, username, { write: true });
+    const music = this.music.get(username);
+    if (music) delete music.audio;
+    return { ok: true };
+  }
+
   async getBonusApps({ zaloUserId, username }) {
     this.#record('getBonusApps', { zaloUserId, username });
     this.#guard(zaloUserId, username);
@@ -312,17 +381,21 @@ export class MockManagementBackend {
 
 export const MANAGEMENT_METHODS = [
   'checkPermission', 'getAccount', 'listNotes', 'createNote', 'updateNote',
-  'deleteNote', 'setPinned', 'deletePinned', 'listFrames', 'uploadFrame',
+  'deleteNote', 'clearNotes', 'setNotesEffect', 'setPinned', 'deletePinned',
+  'setPinnedEffect', 'listFrames', 'uploadFrame',
   'uploadFramePreview', 'updateFrame', 'deleteFrame', 'getPreferences',
   'savePreferences', 'resetPreferences', 'getAiStatus', 'deleteAiKey',
   'getGoldDate', 'saveGoldDate', 'resetGoldDate', 'getDns', 'rotateDns',
-  'getMusic', 'saveMusic', 'getBonusApps', 'setBonusApp',
+  'getMusic', 'saveMusic', 'uploadMusicDisc', 'uploadMusicAudio',
+  'resetMusicDisc', 'resetMusicAudio', 'getBonusApps', 'setBonusApp',
 ];
 const MANAGEMENT_WRITES = new Set([
-  'createNote', 'updateNote', 'deleteNote', 'setPinned', 'deletePinned',
+  'createNote', 'updateNote', 'deleteNote', 'clearNotes', 'setNotesEffect',
+  'setPinned', 'deletePinned', 'setPinnedEffect',
   'uploadFrame', 'uploadFramePreview', 'updateFrame', 'deleteFrame',
   'savePreferences', 'resetPreferences', 'deleteAiKey', 'saveGoldDate',
-  'resetGoldDate', 'rotateDns', 'saveMusic', 'setBonusApp',
+  'resetGoldDate', 'rotateDns', 'saveMusic', 'uploadMusicDisc',
+  'uploadMusicAudio', 'resetMusicDisc', 'resetMusicAudio', 'setBonusApp',
 ]);
 
 /**

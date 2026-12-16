@@ -11,25 +11,25 @@ test('hướng dẫn chỉ từ config; thiếu config thì báo cần cấu hì
   const bot = makeBot();
   await bot.say('u1', 'menu');
   const r = join(await bot.say('u1', '5'));
-  assert.ok(r.includes('chưa được cấu hình'));
+  assert.ok(r.includes('đang được cập nhật'));
   assert.ok(!r.includes('Bước 1'));
 });
 
 test('chỉ iOS: vào thẳng hướng dẫn iPhone; đã cài xong là ghi nhận của khách; gặp lỗi hỏi bước', async () => {
   const bot = makeBot({ config: { guide: GUIDE } });
   const done = join(await bot.activate('u1', 'quinn.locket'));
-  assert.ok(done.includes('Kích hoạt thành công'));
+  assert.ok(done.includes('KÍCH HOẠT THÀNH CÔNG'));
   const guide = join(await bot.say('u1', '1'));
   assert.ok(!guide.includes('Android'));
-  assert.ok(guide.includes('Bước 1: Mở Cài đặt'));
+  assert.ok(guide.includes('Mở Cài đặt'));
   const claimed = join(await bot.say('u1', '1'));
-  assert.ok(claimed.includes('ghi nhận bạn báo đã cài xong'));
+  assert.ok(claimed.includes('Đã ghi nhận bạn xác nhận cài xong'));
   // Xem lại từ menu + báo lỗi
   await bot.say('u1', '5');
   const askStep = join(await bot.say('u1', '2'));
-  assert.ok(askStep.includes('bước nào'));
+  assert.ok(askStep.includes('BẠN ĐANG GẶP VẤN ĐỀ NÀO?'));
   const escalated = join(await bot.say('u1', 'bước 2 không thấy nút'));
-  assert.ok(escalated.includes('gửi thông tin lỗi'));
+  assert.ok(escalated.includes('ĐÃ TIẾP NHẬN YÊU CẦU'));
   assert.equal(bot.store.all('supportRequests').length, 1);
 });
 
@@ -43,9 +43,9 @@ test('cá nhân hóa website: URL không chứa bí mật; cá nhân hóa trong 
   // Trong bot: menu 3 -> quản lý -> cá nhân hóa trong bot (module management)
   await bot.say('u1', 'menu');
   const choice = join(await bot.say('u1', '3'));
-  assert.ok(choice.includes('Username đang quản lý: rosa.locket'));
+  assert.ok(choice.includes('Username: rosa.locket'));
   const groups = join(await bot.say('u1', '2'));
-  assert.ok(groups.includes('Ghi chú') && groups.includes('Khung Photobooth'));
+  assert.ok(groups.includes('Ghi chú') && groups.includes('Khung ảnh Photobooth'));
   assert.ok(!groups.includes('Streak')); // nhóm tắt trong config thì ẩn
   const notes = join(await bot.say('u1', '2')); // Ghi chú
   assert.ok(notes.includes('Thêm ghi chú'));
@@ -53,7 +53,7 @@ test('cá nhân hóa website: URL không chứa bí mật; cá nhân hóa trong 
   const applied = join(await bot.say('u1', 'Chào buổi sáng'));
   assert.ok(applied.includes('Đã thêm ghi chú'));
   // "menu" rơi về menu chính của core
-  assert.ok(join(await bot.say('u1', 'menu')).includes('Kích hoạt Locket 24 giờ'));
+  assert.ok(join(await bot.say('u1', 'menu')).includes('Dùng thử Gold 24 giờ'));
 });
 
 test('hỗ trợ gắn username/đơn và xếp thông báo; admin tiếp quản thì bot im, trả lại thì chạy', async () => {
@@ -61,10 +61,10 @@ test('hỗ trợ gắn username/đơn và xếp thông báo; admin tiếp quản
   await bot.activate('u1', 'sam.locket');
   await bot.say('u1', '4'); // hỗ trợ từ màn hình sau kích hoạt? đang ở post_activation -> 4
   const prompt = join(await bot.say('u1', 'menu'));
-  assert.ok(prompt.includes('Kích hoạt'));
+  assert.ok(prompt.includes('Dùng thử Gold 24 giờ'));
   await bot.say('u1', '6');
   const sent = join(await bot.say('u1', 'Mình không thấy Gold'));
-  assert.ok(sent.includes('yêu cầu hỗ trợ'));
+  assert.ok(sent.includes('ĐÃ TIẾP NHẬN YÊU CẦU'));
   const req = bot.store.all('supportRequests')[0];
   assert.equal(req.username, 'sam.locket');
   assert.ok(bot.store.all('notifications').some((n) => n.eventType === 'supportRequest'));
@@ -74,5 +74,5 @@ test('hỗ trợ gắn username/đơn và xếp thông báo; admin tiếp quản
   assert.deepEqual(await bot.say('u1', 'menu'), []);
   bot.poller.queueClient.enqueueCommand('return_to_bot', { zaloUserId: 'u1' });
   await bot.poller.pollOnce();
-  assert.ok(join(await bot.say('u1', 'menu')).includes('Kích hoạt'));
+  assert.ok(join(await bot.say('u1', 'menu')).includes('Dùng thử Gold 24 giờ'));
 });

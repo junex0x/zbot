@@ -5,6 +5,8 @@ export {
   validateNoteText, parseDateVN, formatDateVN, formatTimeVN,
   validatePreferenceField, inspectPng, validateFrameImage,
   validatePreviewImage, validateAttachmentUrl, frameBodyBytes,
+  validateEmojiSet, validateMusicFile, NOTE_THEMES, noteThemeLabel,
+  MUSIC_UPLOAD_MAX_BYTES,
   NOTE_MAX_COUNT, NOTE_MAX_CHARS, FRAME_BODY_LIMIT_BYTES,
 } from './validate.mjs';
 export {
