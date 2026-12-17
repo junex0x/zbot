@@ -59,10 +59,10 @@ export class NotificationQueue {
     if (isOrder) lines.push(TITLES[item.eventType] ?? item.eventType);
     if (p.orderCode) lines.push(`Mã đơn: ${p.orderCode}`);
     if (p.source) lines.push(`Nguồn: ${p.source}`);
-    if (p.username) lines.push(`Username: ${p.username}`);
+    if (p.username) lines.push(`Tên Locket: ${p.username}`);
     if (p.packageCode) {
       const names = { trial_24h: 'Gold dùng thử 24 giờ', trial: 'Gold dùng thử 24 giờ',
-        year: 'Locket Gold 1 năm', lifetime: 'Locket Gold vĩnh viễn' };
+        year: 'gói 1 năm', lifetime: 'gói vĩnh viễn' };
       lines.push(`Gói: ${names[p.packageCode] ?? p.packageCode}`);
     }
     if (p.amount !== null && p.amount !== undefined) lines.push(`Số tiền: ${formatVnd(p.amount)}`);

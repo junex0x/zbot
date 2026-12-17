@@ -96,6 +96,6 @@ test('mua gói trả phí: username đang chọn đi thẳng xác nhận; chưa 
   await bot2.say('u2', '2');
   const undecided = join(await bot2.say('u2', 'chưa'));
   assert.ok(undecided.includes('LIÊN HỆ MUA GOLD'));
-  assert.ok(undecided.includes('Chào admin, mình muốn mua Locket Gold vĩnh viễn.'));
+  assert.ok(undecided.includes('Chào admin, mình muốn mua gói vĩnh viễn Locket Gold.'));
   assert.equal(bot2.store.all('orders').length, 0);
 });

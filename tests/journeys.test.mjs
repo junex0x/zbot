@@ -35,7 +35,7 @@ test('journey: khách mới dùng thử trong 4 tin, xong có lối tắt cài �
   assert.ok((await j.say('new.locket')).includes('KIỂM TRA TRƯỚC KHI KÍCH HOẠT'));
   const done = await j.say('1');
   assert.ok(done.includes('KÍCH HOẠT THÀNH CÔNG'));
-  assert.ok(done.includes('Hướng dẫn cài Gold từng bước') && done.includes('cài khóa AI'));
+  assert.ok(done.includes('2. Hướng dẫn cài Gold từng bước') && done.includes('Cài khóa AI'));
   assert.equal(j.inputs, 4);
   // Returning home shows the username as selected.
   const back = await j.say('menu');
@@ -85,7 +85,7 @@ test('journey: liên kết username thứ hai rồi đổi qua lại', async () 
   assert.ok((await j.say('7')).includes('TÔI ĐÃ MUA RỒI'));
   assert.ok((await j.say('second.name')).includes('XÁC MINH QUYỀN QUẢN LÝ'));
   const linked = await j.say('CODE-SECOND');
-  assert.ok(linked.includes('Đã liên kết username second.name'));
+  assert.ok(linked.includes('Đã liên kết tên Locket second.name'));
   assert.equal(bot.engine.linksFor('u1').length, 2);
   const home = await j.say('menu');
   assert.ok(home.includes('first.name') && home.includes('second.name'));
@@ -127,7 +127,7 @@ test('journey: trang chủ khách cũ 4 lựa chọn, khóa AI một chạm', as
   const home = join(await bot.say('u1', 'menu'));
   assert.ok(home.includes('quick.locket'));
   assert.ok(!home.includes('\n5.')); // purchase-only home
-  assert.ok(join(await bot.say('u1', '3')).includes('AI — KHÓA AI'));
+  assert.ok(join(await bot.say('u1', '3')).includes('KHÓA AI'));
   await bot.say('u1', 'menu');
   assert.ok(join(await bot.say('u1', '2')).includes('ĐƠN HÀNG VÀ THÔNG TIN'));
   assert.ok(join(await bot.say('u1', '1')).includes('ĐƠN HÀNG CỦA TÔI'));
@@ -137,7 +137,7 @@ test('journey: từ khóa biến thể, dấu câu, số có dấu chấm', asyn
   const bot = makeBot();
   await bot.activate('u1', 'kw.locket');
   assert.ok(join(await bot.say('u1', '  Hạn Dùng!  ')).includes('THÔNG TIN LOCKET'));
-  assert.ok(join(await bot.say('u1', 'khóa ai')).includes('AI — KHÓA AI'));
+  assert.ok(join(await bot.say('u1', 'khóa ai')).includes('KHÓA AI'));
   assert.ok(join(await bot.say('u1', 'hồ sơ cài')).includes('HỒ SƠ CÀI GOLD'));
   await bot.say('u1', 'menu');
   assert.ok(join(await bot.say('u1', '1.')).includes('BẢNG GIÁ'));
@@ -148,7 +148,7 @@ test('journey: tính năng mua Gold tới được trong 1 tin; cá nhân hóa k
   const bot = makeBot();
   await bot.activate('u1', 'full.locket');
   const cases = [
-    ['dns', 'HỒ SƠ CÀI GOLD'], ['ai', 'AI — KHÓA AI'],
+    ['dns', 'HỒ SƠ CÀI GOLD'], ['ai', 'KHÓA AI'],
     ['thông tin', 'THÔNG TIN LOCKET'], ['mã truy cập', 'XEM LẠI MÃ TRUY CẬP'],
     ['hướng dẫn', 'CÀI GOLD TỪNG BƯỚC'], ['đơn hàng', 'ĐƠN'],
     ['giá', 'BẢNG GIÁ LOCKET GOLD'],

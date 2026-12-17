@@ -41,7 +41,7 @@ test('beginner: "số 1", "một", "đồng ý" đều chọn được; kích ho
   const done = join(await bot.say('u1', 'đồng ý'));
   assert.ok(done.includes('KÍCH HOẠT THÀNH CÔNG'));
   assert.ok(done.includes('NHỚ CÀI KHÓA AI'));
-  assert.ok(done.includes('LINK CÀI ĐẶT GOLD'));
+  assert.ok(done.includes('HỒ SƠ CÀI GOLD'));
   assert.ok(done.includes('MÃ TRUY CẬP WEB'));
   assert.ok(done.includes('Website cá nhân hóa'));
 });
@@ -106,7 +106,7 @@ test('beginner: trang chủ khách cũ chỉ mua Gold, đơn hàng, khóa AI, h�
   assert.ok(join(await bot.say('u1', 'dns')).includes('HỒ SƠ CÀI GOLD'));
 });
 
-test('beginner: đã mua rồi thì được hỏi tên Locket rồi mã riêng, có giải thích', async () => {
+test('beginner: đã mua rồi thì được hỏi tên Locket rồi mã truy cập web, có giải thích', async () => {
   const bot = makeBot({ backendOpts: { accessCodes: { 'be.locket': 'CODE-BE' } } });
   await bot.say('u1', 'menu');
   await bot.say('u1', 'ba'); // đơn hàng và thông tin
@@ -114,8 +114,29 @@ test('beginner: đã mua rồi thì được hỏi tên Locket rồi mã riêng,
   assert.ok(ask.includes('TÔI ĐÃ MUA RỒI'));
   assert.ok(ask.includes('Ví dụ: hina.locket'));
   const code = join(await bot.say('u1', 'be.locket'));
-  assert.ok(code.includes('mã riêng mà admin đã gửi cho bạn'));
+  assert.ok(code.includes('mã truy cập web mà admin đã gửi cho bạn'));
   assert.ok(code.includes('Không gửi mật khẩu'));
   const done = join(await bot.say('u1', 'CODE-BE'));
   assert.ok(done.includes('Đã liên kết'));
+});
+
+test('beginner: start khởi động bot, menu quay lại menu chính, giá viết đúng chuẩn', async () => {
+  const bot = makeBot();
+  const home = join(await bot.say('u1', 'start'));
+  assert.ok(home.includes('LOCKET STUDIO'));
+  assert.ok(home.includes('Khởi động lại bot: gửi start. Quay lại menu chính: gửi menu'));
+  const price = join(await bot.say('u1', 'giá'));
+  assert.ok(price.includes('Gói 1 năm: 30.000đ'));
+  assert.ok(price.includes('Gói vĩnh viễn: 60.000đ'));
+  assert.ok(price.includes('Gửi menu để quay lại menu chính'));
+  assert.ok(!price.includes('0. Quay lại'));
+  const back = join(await bot.say('u1', 'menu'));
+  assert.ok(back.includes('1. Dùng thử miễn phí 24 giờ'));
+  // start cũng chạy giữa màn quản lý, không bị coi là nhập sai
+  await bot.activate('u1', 'be.locket');
+  await bot.say('u1', 'dns');
+  const restarted = join(await bot.say('u1', 'start'));
+  assert.ok(restarted.includes('LOCKET STUDIO'));
+  const unknown = join(await bot.say('u2', 'abcxyz'));
+  assert.ok(unknown.includes('Muốn bắt đầu lại, bạn gửi: start'));
 });

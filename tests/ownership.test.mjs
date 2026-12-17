@@ -6,7 +6,7 @@ test('hai khách cách ly: không xem đơn của nhau, không nhận username c
   const bot = makeBot();
   await bot.activate('u1', 'alice.locket');
   await bot.say('u2', 'menu');
-  assert.ok(join(await bot.say('u2', 'đơn hàng')).includes('Chưa có đơn nào hiển thị'));
+  assert.ok(join(await bot.say('u2', 'đơn hàng')).includes('Bạn chưa có đơn nào.'));
   // u2 nhập username của u1: phải xác minh, không tự nhận quyền
   await bot.say('u2', 'menu'); await bot.say('u2', '1');
   const r = join(await bot.say('u2', 'alice.locket'));
@@ -45,7 +45,7 @@ test('username đã có chủ: nhập username không phải bằng chứng; kh�
   assert.equal(bot.engine.linksFor('u2').length, 1);
   await bot.say('u3', 'menu'); await bot.say('u3', 'đã mua rồi');
   const r = join(await bot.say('u3', 'mia.locket'));
-  assert.ok(r.includes('Chưa thể liên kết username này'));
+  assert.ok(r.includes('Chưa thể liên kết tên Locket này'));
   assert.equal(bot.engine.linkOwner('mia.locket').zaloUserId, 'u2');
 });
 
@@ -68,14 +68,14 @@ test('nhiều username, hủy liên kết giữ nguyên đơn/quyền lợi, hi�
   assert.equal(bot.store.all('orders')[0].status, 'completed');
 });
 
-test('đơn của mình: chi tiết, lịch sử xử lý, kiểm tra trạng thái; không sửa được trạng thái', async () => {
+test('đơn của mình: chi tiết, kiểm tra trạng thái; không sửa được trạng thái', async () => {
   const bot = makeBot({ backendOpts: { behavior: 'processing', pollsToComplete: 99 } });
   await bot.activate('u1', 'pete.locket');
   await bot.say('u1', 'menu');
   const list = join(await bot.say('u1', 'đơn hàng'));
   assert.ok(list.includes('pete.locket') && list.includes('Đang kích hoạt'));
   const detail = join(await bot.say('u1', '1'));
-  assert.ok(detail.includes('Mã đơn:') && detail.includes('Lịch sử xử lý'));
+  assert.ok(detail.includes('Mã đơn:') && detail.includes('Trạng thái:'));
   const checked = join(await bot.say('u1', '1'));
   assert.ok(checked.includes('Đang kích hoạt') || checked.includes('trạng thái'));
   assert.equal(bot.store.all('orders')[0].status, 'processing');

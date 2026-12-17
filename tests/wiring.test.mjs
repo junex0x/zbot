@@ -14,7 +14,7 @@ test('quản lý qua từ khóa -> management purchase-only; menu rơi về core
   const account = join(await bot.say('u1', 'thông tin'));
   assert.ok(account.includes('wiring.locket'));
   assert.ok(join(await bot.say('u1', 'menu')).includes('1. Mua thêm hoặc gia hạn Gold'));
-  // Chưa liên kết: mục 3 là đơn hàng/thông tin, chọn 1 là liên kết mã riêng
+  // Chưa liên kết: mục 3 là đơn hàng/thông tin, chọn 1 là liên kết mã truy cập web
   await bot.say('u2', 'menu');
   await bot.say('u2', '3');
   assert.ok(join(await bot.say('u2', '1')).includes('TÔI ĐÃ MUA RỒI'));

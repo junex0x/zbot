@@ -11,7 +11,7 @@ export const ORDER_STATUS_LABELS = {
   paid_24h_pending_upgrade: 'Đã kích hoạt Gold, admin đang hoàn tất nâng cấp', failed: 'Không thành công',
   cancelled: 'Đã hủy', expired: 'Đã hết hạn',
 };
-export const PAID_PACKAGE_NAMES = { year: 'Locket Gold 1 năm', lifetime: 'Locket Gold vĩnh viễn' };
+export const PAID_PACKAGE_NAMES = { year: 'gói 1 năm', lifetime: 'gói vĩnh viễn' };
 
 export function idempotencyKeyFor({ zaloUserId, username, packageCode, clientRequestId }) {
   return createHash('sha256')

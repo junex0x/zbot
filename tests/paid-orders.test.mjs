@@ -71,7 +71,7 @@ test('SePay/admin xác nhận xong: bot báo kích hoạt + hướng dẫn cài'
   assert.ok(text.includes('Gói: Locket Gold'));
   assert.ok(!text.includes('1 năm')); // purchased package not shown as current
   assert.ok(text.includes('Admin sẽ hoàn tất nâng cấp đúng gói bạn đã mua'));
-  assert.ok(text.includes('LINK CÀI ĐẶT GOLD'));
+  assert.ok(text.includes('HỒ SƠ CÀI GOLD'));
   assert.ok(text.includes('MÃ TRUY CẬP WEB'));
   assert.ok(text.includes('NHỚ CÀI KHÓA AI'));
   assert.equal(bot.engine.linksFor('u1').length, 1);
@@ -114,7 +114,7 @@ test('username của người khác: không tạo đơn, giải thích plain', a
   await bot.say('u1', '1');
   await bot.say('u1', 'taken.name');
   const r = join(await bot.say('u1', '1'));
-  assert.ok(r.includes('xác minh bằng mã riêng'));
+  assert.ok(r.includes('xác minh bằng mã truy cập web'));
   assert.equal(bot.store.all('orders').length, 0);
 });
 

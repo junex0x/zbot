@@ -29,8 +29,8 @@ export class MockBackend {
   constructor(opts = {}) {
     this.offer = {
       packageCode: 'trial_24h', name: 'Locket Gold dùng thử 24 giờ', price: 0,
-      benefits: ['Trải nghiệm Locket Gold trong 24 giờ', 'Không cần chuyển khoản'],
-      conditions: ['Mỗi username chỉ kích hoạt theo điều kiện của hệ thống'],
+      benefits: ['Trải nghiệm Locket Gold trong 24 giờ, không cần chuyển khoản.'],
+      conditions: ['Mỗi tên Locket áp dụng theo điều kiện của hệ thống. Hết hạn sẽ được báo sau khi kích hoạt.'],
       approval: 'auto', requiresPayment: false,
       ...(opts.offer ?? {}),
     };
@@ -65,7 +65,7 @@ export class MockBackend {
       ownedByOther: this.ownedUsernames.has(username),
       hasPendingOrder: [...this.ordersByKey.values()].some(
         (o) => o.username === username && ['pending', 'processing', 'pending_approval', 'review'].includes(o.status)),
-      reason: this.ineligible.has(username) ? 'Username chưa đủ điều kiện dùng thử.' : undefined,
+      reason: this.ineligible.has(username) ? 'Tên Locket này chưa đủ điều kiện dùng thử.' : undefined,
     };
   }
 
@@ -155,7 +155,7 @@ export class MockBackend {
         && ['awaiting_payment', 'awaiting_confirmation', 'activating', 'review'].includes(o.status));
     if (existing) return { ...structuredClone(existing), created: false };
     if (this.ownedUsernames.has(input.username) && !this.accessCodes.has(input.username)) {
-      throw new BackendError('FORBIDDEN', 'Tên Locket này đã có trên hệ thống. Bạn xác minh bằng mã riêng admin đã gửi trước, rồi mới mua hoặc gia hạn được.');
+      throw new BackendError('FORBIDDEN', 'Tên Locket này đã có trên hệ thống. Bạn xác minh bằng mã truy cập web admin đã gửi trước, rồi mới mua hoặc gia hạn được.');
     }
     const t = new Date(this.now()).toISOString();
     const order = {

@@ -18,9 +18,9 @@ Caidat, `api-reference.json` (hướng dẫn Gold).
 - Trang chính: khách cũ thấy mọi username kèm gói/hạn/số ngày còn lại
   (overview, lỗi thì vẫn hiện danh sách), username đang chọn được đánh dấu
   và nhớ qua các phiên; khách mới thấy lời chào ngắn + 6 mục cố định.
-- Điều hướng nhất quán mọi màn: `0`/`quay lại` lùi một bước, `menu`/`trang
-  chủ` về trang chính, `hủy` dừng thao tác về trang chính. Nhập sai hiện lại
-  màn hiện tại kèm gợi ý, không ngõ cụt.
+- Điều hướng dạy khách nhất quán: gửi `start` để khởi động bot, gửi `menu`
+  để quay lại menu chính (0/quay lại/hủy vẫn chạy nhưng không dạy nữa).
+  Nhập sai hiện lại màn hiện tại kèm gợi ý start/menu, không ngõ cụt.
 - Từ khóa tắt từ trang chính và mọi màn danh sách quản lý: `ghi chú`,
   `khung`, `widget`, `reaction`, `streak`, `dns`, `ai`, `mã truy cập`,
   `đĩa nhạc`, `giá`, `đơn hàng`, `hướng dẫn`, `hỗ trợ <vấn đề>` (một tin).

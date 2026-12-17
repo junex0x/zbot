@@ -77,6 +77,7 @@ export class ConversationEngine {
         'Đã mua rồi và muốn cài đặt? Gõ: đã mua rồi',
         '',
         'Không hiểu chỗ nào, cứ gõ: trợ giúp',
+        'Khởi động lại bot: gửi start. Quay lại menu chính: gửi menu',
       );
       return lines.join('\n');
     }
@@ -107,6 +108,7 @@ export class ConversationEngine {
       'Xem lại link cài đặt gõ: dns. Xem lại mã truy cập web gõ: mã truy cập',
       '',
       'Không hiểu chỗ nào, cứ gõ: trợ giúp',
+      'Khởi động lại bot: gửi start. Quay lại menu chính: gửi menu',
     );
     return lines.join('\n');
   }
@@ -141,28 +143,28 @@ export class ConversationEngine {
       'BẢNG GIÁ LOCKET GOLD', '',
       `Gói ${this.config.packageNames.year}: ${formatVnd(this.config.prices.year)}`,
       `Gói ${this.config.packageNames.lifetime}: ${formatVnd(this.config.prices.lifetime)}`, '',
-      'Bạn chọn gói muốn mua nhé. Bot tạo đơn và gửi cách thanh toán ngay tại đây:',
+      'Bạn muốn mua gói nào? Gõ số của gói đó nhé:',
       `1. Mua gói ${this.config.packageNames.year}`,
       `2. Mua gói ${this.config.packageNames.lifetime}`,
       '3. Dùng thử Gold 24 giờ', '',
-      '0. Quay lại',
+      'Gửi menu để quay lại menu chính',
     ].join('\n');
   }
   contactText(packageKey, username = null) {
     const template = username
-      ? `Chào admin, mình muốn mua Locket Gold ${this.config.packageNames[packageKey]} cho username ${username}.`
-      : `Chào admin, mình muốn mua Locket Gold ${this.config.packageNames[packageKey]}.`;
+      ? `Chào admin, mình muốn mua gói ${this.config.packageNames[packageKey]} Locket Gold cho tên Locket ${username}.`
+      : `Chào admin, mình muốn mua gói ${this.config.packageNames[packageKey]} Locket Gold.`;
     return [
       'LIÊN HỆ MUA GOLD', '',
-      `Gói bạn chọn: ${this.config.packageNames[packageKey]}`,
+      `Gói bạn chọn: gói ${this.config.packageNames[packageKey]}`,
       `Giá: ${formatVnd(this.config.prices[packageKey])}`,
       `Tên Locket của bạn: ${username ?? 'Chưa quyết định'}`, '',
-      'Mở Zalo chính thức của admin để được hỗ trợ mua:',
+      'Bạn nhắn admin tại đây để mua:',
       this.config.adminContactUrl, '',
-      'Bạn có thể sao chép lời nhắn:',
+      'Lời nhắn mẫu, bạn sao chép rồi gửi:',
       `“${template}”`, '',
-      '1. Mua cho username khác',
-      '0. Quay lại bảng giá',
+      '1. Mua cho tên Locket khác',
+      'Gửi menu để quay lại menu chính',
     ].join('\n');
   }
   /** Paid package chosen: pick which username it is for (linked list,
@@ -171,15 +173,15 @@ export class ConversationEngine {
   showPriceUsername(userId, packageKey) {
     const linked = this.linksFor(userId).map((l) => l.username);
     const lines = [
-      'MUA GOLD — CHỌN USERNAME', '',
-      `Gói bạn chọn: ${this.config.packageNames[packageKey]}`,
+      'MUA GOLD — CHỌN TÊN LOCKET', '',
+      `Gói bạn chọn: gói ${this.config.packageNames[packageKey]}`,
       `Giá: ${formatVnd(this.config.prices[packageKey])}`, '',
-      'Bạn muốn mua gói này cho username nào?', '',
+      'Bạn muốn mua gói này cho tên Locket nào?', '',
     ];
     linked.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
-    lines.push(`${linked.length + 1}. Nhập username khác`,
-      `${linked.length + 2}. Chưa quyết định username`, '',
-      '0. Quay lại bảng giá');
+    lines.push(`${linked.length + 1}. Nhập tên Locket khác`,
+      `${linked.length + 2}. Chưa quyết định tên Locket`, '',
+      'Gửi menu để quay lại menu chính');
     const t = lines.join('\n');
     this.setStep(userId, 'price_username', { packageKey, usernames: linked }, t);
     return [t];
@@ -222,7 +224,7 @@ export class ConversationEngine {
     if (this.config.toggles.maintenanceMode && norm !== 'ho tro') {
       return [this.config.maintenanceMessage];
     }
-    if (norm === 'duyet') return this.showMenu(zaloUserId, 'Lệnh này chưa dùng được ở bước hiện tại. Bạn có thể chọn một mục bên dưới hoặc gõ menu.');
+    if (norm === 'duyet') return this.showMenu(zaloUserId, 'Lệnh này chưa dùng được ở bước hiện tại. Bạn chọn một mục bên dưới nhé.');
     // "Trợ giúp" / "không hiểu" works on every screen (management handler
     // answers it too when its session is active; see handler.handle).
     if (isHelp(norm) && !this.management?.sessionInfo?.(zaloUserId)) {
@@ -259,7 +261,7 @@ export class ConversationEngine {
     // Operation-session expiry is separate from order state: orders persist,
     // but an expired confirmation screen can no longer confirm anything.
     if (conv && conv.step !== 'menu' && this.now() > conv.expiresAt) {
-      return this.showMenu(zaloUserId, 'Phiên thao tác đã hết hạn. Vui lòng mở lại mục cần dùng. Đơn đã tạo và dữ liệu đã lưu vẫn được giữ nguyên.');
+      return this.showMenu(zaloUserId, 'Phiên thao tác đã hết hạn. Bạn gửi start để khởi động lại bot, hoặc gửi menu để quay lại menu chính. Đơn đã tạo và dữ liệu đã lưu vẫn được giữ nguyên.');
     }
 
     if (['menu', 'bat dau', 'start', 'trang chu', 'home'].includes(norm)) return this.showMenu(zaloUserId);
@@ -345,7 +347,7 @@ export class ConversationEngine {
   }
 
   invalid(userId, conv) {
-    return ['Chưa sao đâu, mình chưa hiểu ý bạn. Bạn gõ số của mục bạn muốn chọn rồi gửi nhé. Ví dụ: gõ 1. Không hiểu thì gõ: trợ giúp',
+    return ['Chưa sao đâu, mình chưa hiểu ý bạn. Bạn gõ số của mục bạn muốn chọn rồi gửi nhé. Ví dụ: gõ 1. Không hiểu thì gõ: trợ giúp. Muốn bắt đầu lại, bạn gửi: start. Quay lại menu chính, bạn gửi: menu',
       conv?.lastPrompt || this.menuText(userId)];
   }
 
@@ -355,19 +357,19 @@ export class ConversationEngine {
     const conv = this.conv(userId);
     const step = conv?.step ?? 'menu';
     const explain = {
-      menu: 'Đây là trang chính. Bạn chỉ cần gõ một số rồi gửi, ví dụ gõ 1 là chọn mục đầu tiên.',
+      menu: 'Đây là menu chính. Bạn chỉ cần gõ một số rồi gửi, ví dụ gõ 1 là chọn mục đầu tiên.',
       price: 'Đây là bảng giá. Gõ số của gói bạn muốn mua, ví dụ gõ 1 là gói 1 năm. Bot sẽ tạo đơn và gửi cách thanh toán.',
       paid_username: 'Bot đang hỏi bạn mua Gold cho tên Locket nào. Gõ số của tên đúng, ví dụ gõ 1.',
       paid_username_input: 'Bot đang chờ bạn gửi tên Locket của bạn, ví dụ: hina.locket. Chưa quyết định thì gõ: chưa',
-      paid_confirm: 'Bot đang chờ bạn xác nhận đặt hàng. Gõ 1 hoặc gõ đồng ý là tạo đơn, chưa phải chuyển tiền ngay. Gõ 0 là quay lại.',
+      paid_confirm: 'Bot đang chờ bạn xác nhận đặt hàng. Gõ 1 hoặc gõ đồng ý là tạo đơn, chưa phải chuyển tiền ngay.',
       paid_payment: 'Đây là thông tin thanh toán của đơn. Bạn bấm link thanh toán hoặc chuyển khoản đúng số tiền và nội dung mã đơn. Chuyển xong gõ: đã chuyển khoản',
       price_username: 'Bot đang hỏi bạn mua Gold cho tên Locket nào. Gõ số của tên đúng, ví dụ gõ 1.',
       price_username_input: 'Bot đang chờ bạn gửi tên Locket của bạn, ví dụ: hina.locket. Chưa biết thì gõ: chưa',
       price_contact: 'Đây là cách liên hệ admin để mua. Bạn bấm vào link Zalo của admin và gửi lời nhắn mẫu ở trên.',
       activation_choose: 'Bot đang hỏi bạn muốn dùng thử cho tên Locket nào. Gõ số của tên đúng, ví dụ gõ 1.',
       activation_username: 'Bot đang chờ bạn gửi tên Locket của bạn. Tên Locket là tên bạn dùng để đăng nhập Locket, ví dụ: hina.locket',
-      activation_owned: 'Tên Locket này cần xác minh là của bạn. Gõ 1 để nhập mã riêng admin đã gửi cho bạn, hoặc gõ 2 để nhờ người hỗ trợ.',
-      activation_confirm: 'Bot đang chờ bạn xác nhận. Gõ 1 hoặc gõ đồng ý là bắt đầu dùng thử miễn phí. Gõ 0 là quay lại.',
+      activation_owned: 'Tên Locket này cần xác minh là của bạn. Gõ 1 để nhập mã truy cập web admin đã gửi cho bạn, hoặc gõ 2 để nhờ người hỗ trợ.',
+      activation_confirm: 'Bot đang chờ bạn xác nhận. Gõ 1 hoặc gõ đồng ý là bắt đầu dùng thử miễn phí.',
       post_activation: 'Bạn đã kích hoạt xong. Bot vừa gửi link cài đặt và mã truy cập web. Gõ 1 để cài khóa AI, gõ 2 để xem hướng dẫn cài Gold từng bước.',
       guide: 'Đây là hướng dẫn cài đặt từng bước. Làm xong bước này thì gõ: tiếp. Không làm được thì gõ: không làm được',
       guide_error: 'Bạn cứ mô tả chỗ bạn đang vướng, admin sẽ hỗ trợ bạn.',
@@ -375,9 +377,9 @@ export class ConversationEngine {
       manage: 'Đây là danh sách Locket của bạn. Gõ số của tên bạn muốn mở, ví dụ gõ 1.',
       manage_detail: 'Đây là Locket của bạn. Gõ số của việc bạn muốn làm, ví dụ gõ 1.',
       link_username: 'Bot đang chờ bạn gửi tên Locket của bạn, ví dụ: hina.locket',
-      link_code: 'Bot đang chờ mã riêng admin đã gửi cho bạn. Bạn sao chép mã đó rồi gửi vào đây. Không gửi mật khẩu Locket nhé.',
-      unlink_confirm: 'Bot đang chờ bạn xác nhận. Gõ 1 là đồng ý hủy liên kết, gõ 0 là thôi, giữ nguyên.',
-      unlink_code: 'Bot đang chờ mã riêng admin đã gửi cho bạn để xác minh trước khi hủy liên kết.',
+      link_code: 'Bot đang chờ mã truy cập web admin đã gửi cho bạn. Bạn sao chép mã đó rồi gửi vào đây. Không gửi mật khẩu Locket nhé.',
+      unlink_confirm: 'Bot đang chờ bạn xác nhận. Gõ 1 là đồng ý hủy liên kết. Không muốn hủy thì gửi menu để quay lại menu chính.',
+      unlink_code: 'Bot đang chờ mã truy cập web admin đã gửi cho bạn để xác minh trước khi hủy liên kết.',
       orders: 'Đây là đơn hàng của bạn. Gõ số của đơn bạn muốn xem, ví dụ gõ 1.',
       orders_empty: 'Bạn chưa có đơn nào ở đây. Gõ 1 để dùng thử miễn phí, gõ 2 để nhờ người hỗ trợ tìm đơn.',
       order_detail: 'Đây là chi tiết đơn của bạn. Gõ 1 để kiểm tra trạng thái mới nhất.',
@@ -388,6 +390,7 @@ export class ConversationEngine {
       '',
       explain,
       '',
+      'Muốn bắt đầu lại, bạn gửi: start. Quay lại menu chính, bạn gửi: menu.',
       'Vẫn chưa hiểu? Gõ: hỗ trợ — sẽ có người thật giúp bạn.',
       conv?.lastPrompt || this.menuText(userId),
     ];
@@ -445,7 +448,7 @@ export class ConversationEngine {
         '1. Tôi đã mua rồi, liên kết bằng mã truy cập',
         '2. Dùng thử Gold 24 giờ',
         '3. Hỗ trợ tìm đơn đã mua', '',
-        '0. Về trang chính'].join('\n');
+        'Gửi menu để quay lại menu chính'].join('\n');
       this.setStep(userId, 'orders_info', {}, t);
       return [t];
     }
@@ -457,7 +460,7 @@ export class ConversationEngine {
       '3. Xem lại link cài đặt (hồ sơ cài Gold)',
       '4. Xem lại mã truy cập web',
       '5. Hướng dẫn cài Gold', '',
-      '0. Về trang chính'].join('\n');
+      'Gửi menu để quay lại menu chính'].join('\n');
     this.setStep(userId, 'orders_info', { username }, t);
     return [t];
   }
@@ -495,12 +498,12 @@ export class ConversationEngine {
   showPaidUsername(userId, packageKey, usernames) {
     const lines = [
       'MUA GOLD — CHỌN TÊN LOCKET', '',
-      `Gói bạn chọn: ${this.config.packageNames[packageKey]}`,
+      `Gói bạn chọn: gói ${this.config.packageNames[packageKey]}`,
       `Giá: ${formatVnd(this.config.prices[packageKey])}`, '',
       'Bạn muốn mua gói này cho tên Locket nào? Gõ số của tên đúng nhé.', '',
     ];
     usernames.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
-    lines.push(`${usernames.length + 1}. Nhập tên Locket khác`, '', '0. Quay lại bảng giá');
+    lines.push(`${usernames.length + 1}. Nhập tên Locket khác`, '', 'Gửi menu để quay lại menu chính');
     const t = lines.join('\n');
     this.setStep(userId, 'paid_username', { packageKey, usernames }, t);
     return [t];
@@ -521,13 +524,13 @@ export class ConversationEngine {
   }
   showPaidUsernameInput(userId, packageKey) {
     const t = ['MUA GOLD — NHẬP TÊN LOCKET', '',
-      `Gói bạn chọn: ${this.config.packageNames[packageKey]}`,
+      `Gói bạn chọn: gói ${this.config.packageNames[packageKey]}`,
       `Giá: ${formatVnd(this.config.prices[packageKey])}`, '',
       'Bạn muốn mua gói này cho tên Locket nào? Gửi tên đó nhé.',
       'Tên Locket là tên bạn dùng để đăng nhập Locket. Ví dụ: hina.locket', '',
       'Chỉ gửi tên Locket thôi, không gửi mật khẩu nhé.',
       'Chưa quyết định thì gõ: chưa', '',
-      '0. Quay lại bảng giá'].join('\n');
+      'Gửi menu để quay lại menu chính'].join('\n');
     this.setStep(userId, 'paid_username_input', { packageKey }, t);
     return [t];
   }
@@ -549,13 +552,13 @@ export class ConversationEngine {
   showPaidConfirm(userId, packageKey, username) {
     const t = [
       'KIỂM TRA TRƯỚC KHI ĐẶT HÀNG', '',
-      `Gói: Locket Gold ${this.config.packageNames[packageKey]}`,
+      `Gói: gói ${this.config.packageNames[packageKey]}`,
       `Giá: ${formatVnd(this.config.prices[packageKey])}`,
       `Tên Locket của bạn: ${username}`, '',
       'Bạn xác nhận xong, bot tạo đơn và gửi cách thanh toán.',
       'Gold chỉ kích hoạt sau khi hệ thống xác nhận đã nhận tiền.', '',
       'Gõ 1 hoặc gõ đồng ý để đặt hàng',
-      'Gõ 0 để quay lại bảng giá',
+      'Gửi menu để quay lại menu chính',
     ].join('\n');
     this.setStep(userId, 'paid_confirm', { packageKey, username }, t);
     return [t];
@@ -629,7 +632,6 @@ export class ConversationEngine {
         `Ngân hàng: ${p.bankName}`,
         `Số tài khoản: ${p.accountNumber}`,
         `Chủ tài khoản: ${p.accountHolder}`,
-        `Số tiền: ${formatVnd(amount)}`,
         `Nội dung chuyển khoản: ${order.code}`,
         ...(p.note ? [p.note] : []), '',
       );
@@ -644,7 +646,7 @@ export class ConversationEngine {
       'Gold kích hoạt xong bot sẽ báo ngay tại đây.', '',
       '1. Tôi đã chuyển khoản',
       '2. Kiểm tra trạng thái đơn',
-      '0. Về trang chính',
+      'Gửi menu để quay lại menu chính',
     );
     const t = lines.join('\n');
     this.setStep(userId, 'paid_payment',
@@ -707,12 +709,12 @@ export class ConversationEngine {
       return this.showPriceContact(userId, packageKey, usernames[n - 1]);
     }
     if (n === usernames.length + 1) {
-      const t = ['MUA GOLD — NHẬP USERNAME', '',
-        `Gói bạn chọn: ${this.config.packageNames[packageKey]}`, '',
+      const t = ['MUA GOLD — NHẬP TÊN LOCKET', '',
+        `Gói bạn chọn: gói ${this.config.packageNames[packageKey]}`, '',
         'Bạn muốn mua gói này cho tên Locket nào? Gửi tên đó nhé.',
         'Ví dụ: hina.locket', '',
         'Chỉ gửi tên Locket thôi, không gửi mật khẩu nhé.', '',
-        'Gõ hủy để dừng hoặc quay lại để trở về bảng giá.'].join('\n');
+        'Gửi menu để quay lại menu chính.'].join('\n');
       this.setStep(userId, 'price_username_input', { packageKey }, t);
       return [t];
     }
@@ -756,7 +758,7 @@ export class ConversationEngine {
     const intro = [
       'DÙNG THỬ GOLD 24 GIỜ', '',
       ...(offer.benefits?.length ? offer.benefits : (this.config.trialBenefits ?? [])),
-      'Chi phí: không cần chuyển khoản.', '',
+      '',
       ...(offer.conditions?.length ? offer.conditions : (this.config.trialConditions ?? [])),
       '',
     ];
@@ -765,9 +767,9 @@ export class ConversationEngine {
       return this.prepareConfirmation(userId, linked[0].username, offer);
     }
     if (linked.length) {
-      const lines = [...intro, 'Bạn muốn kích hoạt cho username nào?', ''];
+      const lines = [...intro, 'Bạn muốn kích hoạt cho tên Locket nào?', ''];
       linked.forEach((l, i) => lines.push(`${i + 1}. ${l.username}`));
-      lines.push(`${linked.length + 1}. Dùng username khác`, '', '0. Quay lại');
+      lines.push(`${linked.length + 1}. Dùng tên Locket khác`, '', 'Gửi menu để quay lại menu chính');
       const t = lines.join('\n');
       this.setStep(userId, 'activation_choose', { offer }, t);
       return [t];
@@ -777,7 +779,7 @@ export class ConversationEngine {
       'Tên Locket là tên bạn dùng để đăng nhập Locket.',
       'Ví dụ: hina.locket', '',
       'Bạn chỉ cần gõ đúng tên đó rồi gửi. Không gửi mật khẩu nhé.', '',
-      'Không hiểu thì gõ: trợ giúp. Muốn dừng thì gõ: hủy',
+      'Không hiểu thì gõ: trợ giúp. Quay lại menu chính thì gửi: menu',
     ].join('\n');
     this.setStep(userId, 'activation_username', { offer }, t);
     return [t];
@@ -794,7 +796,7 @@ export class ConversationEngine {
         'Tên Locket là tên bạn dùng để đăng nhập Locket.',
         'Ví dụ: hina.locket', '',
         'Bạn chỉ cần gõ đúng tên đó rồi gửi. Không gửi mật khẩu nhé.', '',
-        'Không hiểu thì gõ: trợ giúp. Muốn dừng thì gõ: hủy'].join('\n');
+        'Không hiểu thì gõ: trợ giúp. Quay lại menu chính thì gửi: menu'].join('\n');
       this.setStep(userId, 'activation_username', { offer: conv.data.offer }, t);
       return [t];
     }
@@ -809,36 +811,36 @@ export class ConversationEngine {
   }
   async prepareConfirmation(userId, username, offer) {
     const check = await this.backend.checkUsername({ username, zaloUserId: userId });
-    if (!check.formatValid) return this.showMenu(userId, 'Username chưa hợp lệ. Vui lòng gửi đúng username Locket, ví dụ ten.cua.ban.');
+    if (!check.formatValid) return this.showMenu(userId, 'Tên Locket chưa hợp lệ. Bạn gửi đúng tên Locket nhé, ví dụ: hina.locket.');
     const owner = this.linkOwner(username);
     if ((check.ownedByOther || (owner && owner.zaloUserId !== userId)) && (!owner || owner.zaloUserId !== userId)) {
       const t = [
         'CẦN XÁC MINH QUYỀN QUẢN LÝ', '',
         `Tên Locket của bạn: ${username}`, '',
-        'Cần xác minh quyền quản lý username này trước khi tiếp tục.', '',
+        'Cần xác minh quyền quản lý tên Locket này trước khi tiếp tục.', '',
         '1. Liên kết bằng mã truy cập',
         '2. Liên hệ hỗ trợ', '',
-        '0. Quay lại',
+        'Gửi menu để quay lại menu chính',
       ].join('\n');
       this.setStep(userId, 'activation_owned', { username, offer }, t);
       return [t];
     }
     if (check.hasPendingOrder || this.orders.hasPendingForUsername(username)) {
-      return this.showMenu(userId, `Username ${username} đã có một yêu cầu đang xử lý. Bạn có thể kiểm tra đơn hiện có; không cần tạo thêm.`);
+      return this.showMenu(userId, `Tên Locket ${username} đã có một yêu cầu đang xử lý. Bạn có thể kiểm tra đơn hiện có; không cần tạo thêm.`);
     }
     if (!check.eligible) {
-      return this.showMenu(userId, check.reason ?? `Username ${username} hiện chưa đủ điều kiện dùng thử 24 giờ. Bạn có thể liên hệ hỗ trợ hoặc xem bảng giá.`);
+      return this.showMenu(userId, check.reason ?? `Tên Locket ${username} hiện chưa đủ điều kiện dùng thử 24 giờ. Bạn có thể liên hệ hỗ trợ hoặc xem bảng giá.`);
     }
     const t = [
       'KIỂM TRA TRƯỚC KHI KÍCH HOẠT', '',
       `Tên Locket của bạn: ${username}`,
-      'Gói: dùng thử Gold 24 giờ',
-      'Chi phí: miễn phí, không cần chuyển khoản', '',
+      'Gói: Gold dùng thử 24 giờ',
+      'Chi phí: miễn phí', '',
       offer.approval === 'manual'
         ? 'Bạn xác nhận xong, yêu cầu sẽ được gửi để xét duyệt.'
         : 'Bạn xác nhận xong, Gold sẽ được kích hoạt ngay cho tên Locket này.', '',
       'Gõ 1 hoặc gõ đồng ý để kích hoạt',
-      'Gõ 0 để quay lại sửa tên Locket',
+      'Gửi menu để quay lại menu chính',
     ].join('\n');
     this.setStep(userId, 'activation_confirm',
       { username, offer, clientRequestId: newId('req') }, t);
@@ -847,9 +849,9 @@ export class ConversationEngine {
   async onActivationOwned(userId, norm, conv) {
     if (norm === '1') {
       const t = ['XÁC MINH QUYỀN QUẢN LÝ', '', `Tên Locket của bạn: ${conv.data.username}`, '',
-        'Gửi mã riêng mà admin đã gửi cho bạn để tiếp tục. Mã này chứng minh Locket này là của bạn.',
+        'Gửi mã truy cập web mà admin đã gửi cho bạn để tiếp tục. Mã này chứng minh Locket này là của bạn.',
         'Không gửi mật khẩu Locket hoặc mã OTP.', '',
-        'Gõ hủy để dừng.'].join('\n');
+        'Gửi menu để quay lại menu chính.'].join('\n');
       this.setStep(userId, 'link_code', { username: conv.data.username }, t);
       return [t];
     }
@@ -908,7 +910,7 @@ export class ConversationEngine {
         const failed = this.orders.update(order, { status: 'failed' });
         this.notifications?.enqueue('activationFailure', { source: 'Zalo', username, packageCode: offer.packageCode, status: 'failed' });
         return this.showMenu(userId, err.message
-          ?? `Username ${username} hiện chưa đủ điều kiện dùng thử 24 giờ. Bạn có thể liên hệ hỗ trợ hoặc xem bảng giá.`);
+          ?? `Tên Locket ${username} hiện chưa đủ điều kiện dùng thử 24 giờ. Bạn có thể liên hệ hỗ trợ hoặc xem bảng giá.`);
       } else {
         // System-side failure (not installed / rate limited / unauthorized /
         // unavailable): the order was not definitively refused, so park it
@@ -972,7 +974,7 @@ export class ConversationEngine {
         `Tên Locket của bạn: ${order.username}`,
         `Gói: ${isTrial ? 'Gold 24 giờ' : 'Locket Gold'}`,
         `Mã đơn: ${order.code ?? order.id}`,
-        order.expiresAt ? `Hết hạn hiện tại: ${formatTimeVN(order.expiresAt)}` : 'Hết hạn: đang cập nhật',
+        order.expiresAt ? `Hết hạn Gold: ${formatTimeVN(order.expiresAt)}` : 'Hết hạn Gold: đang cập nhật',
         ...(!isTrial && order.status === 'paid_24h_pending_upgrade'
           ? ['', 'Đã nhận thanh toán và Gold đã kích hoạt cho bạn dùng ngay.',
              'Admin sẽ hoàn tất nâng cấp đúng gói bạn đã mua trong thời gian sớm nhất, xong bot sẽ báo tại đây.']
@@ -992,7 +994,7 @@ export class ConversationEngine {
       });
       if (backendOrder?.allowDns && backendOrder.dnsUrl) {
         frames.push([
-          'LINK CÀI ĐẶT GOLD (HỒ SƠ CÀI GOLD)', '',
+          'HỒ SƠ CÀI GOLD', '',
           `Tên Locket của bạn: ${order.username}`, '',
           'Bạn bấm link này bằng Safari trên iPhone để cài Gold:',
           backendOrder.dnsUrl, '',
@@ -1004,7 +1006,7 @@ export class ConversationEngine {
         ].join('\n'));
       } else {
         frames.push([
-          'LINK CÀI ĐẶT GOLD (HỒ SƠ CÀI GOLD)', '',
+          'HỒ SƠ CÀI GOLD', '',
           `Tên Locket của bạn: ${order.username}`, '',
           'Link cài đặt của bạn đang được hệ thống chuẩn bị.',
           'Bạn gõ: dns để xem lại link, hoặc gõ: hỗ trợ để admin gửi giúp bạn.',
@@ -1036,11 +1038,11 @@ export class ConversationEngine {
         'NHỚ CÀI KHÓA AI NHÉ', '',
         'Gold đã kích hoạt xong. Bạn cài thêm khóa AI thì mới dùng được',
         'các tính năng AI của Locket.', '',
-        'Gõ 1 để cài khóa AI ngay tại đây',
+        '1. Cài khóa AI ngay tại đây',
         '2. Hướng dẫn cài Gold từng bước',
         '3. Xem lại mã truy cập web',
         '4. Cần người hỗ trợ', '',
-        '0. Về trang chính',
+        'Gửi menu để quay lại menu chính',
       ].join('\n');
       frames.push(next);
       this.setStep(userId, 'post_activation', { username: order.username, orderId: order.id }, next);
@@ -1048,9 +1050,9 @@ export class ConversationEngine {
     }
     if (order.status === 'review') {
       lines.push(
-        `Yêu cầu cho username ${order.username} đang được kiểm tra kết quả. Bot chưa gửi lại yêu cầu để tránh kích hoạt trùng. Bạn có thể kiểm tra trạng thái hoặc liên hệ hỗ trợ.`);
+        `Yêu cầu cho tên Locket ${order.username} đang được kiểm tra kết quả. Bot chưa gửi lại yêu cầu để tránh kích hoạt trùng. Bạn có thể kiểm tra trạng thái hoặc liên hệ hỗ trợ.`);
     } else if (order.status === 'pending_approval') {
-      lines.push(`Yêu cầu cho username ${order.username} đang chờ duyệt. Bạn có thể theo dõi trong Đơn hàng của tôi.`);
+      lines.push(`Yêu cầu cho tên Locket ${order.username} đang chờ duyệt. Bạn có thể theo dõi trong Đơn hàng của tôi.`);
     } else if (['awaiting_payment', 'awaiting_confirmation', 'activating'].includes(order.status)) {
       lines.push(
         `Đơn ${order.code ?? order.id} — ${ORDER_STATUS_LABELS[order.status]}.`,
@@ -1063,9 +1065,9 @@ export class ConversationEngine {
         'Yêu cầu đã được ghi nhận. Bạn không cần gửi lại.',
         'Bạn có thể mở Đơn hàng của tôi để kiểm tra kết quả.');
     } else if (order.status === 'expired') {
-      lines.push(`Gói của username ${order.username} đã hết hạn. Bạn có thể liên hệ hỗ trợ hoặc xem bảng giá.`);
+      lines.push(`Gói của tên Locket ${order.username} đã hết hạn. Bạn có thể liên hệ hỗ trợ hoặc xem bảng giá.`);
     } else {
-      lines.push(`Chưa kích hoạt được username ${order.username}. Trạng thái: ${ORDER_STATUS_LABELS[order.status] ?? 'Chưa xác định'}. Bạn có thể liên hệ hỗ trợ.`);
+      lines.push(`Chưa kích hoạt được tên Locket ${order.username}. Trạng thái: ${ORDER_STATUS_LABELS[order.status] ?? 'Chưa xác định'}. Bạn có thể liên hệ hỗ trợ.`);
     }
     return this.showMenu(userId, lines.join('\n'));
   }
@@ -1117,7 +1119,7 @@ export class ConversationEngine {
       'Không làm được thì gõ: không làm được',
       'Muốn xem tất cả các bước một lần thì gõ: xem hết',
       '',
-      '0. Quay lại',
+      'Gửi menu để quay lại menu chính',
     ];
     const t = lines.join('\n');
     this.setStep(userId, 'guide', { device, username, guideIndex: i }, t);
@@ -1129,8 +1131,8 @@ export class ConversationEngine {
     const lines = ['HƯỚNG DẪN CÀI GOLD', '', guide.title];
     if (username) lines.push('', `Tên Locket của bạn: ${username}`);
     lines.push('');
-    guide.steps.forEach((s) => lines.push(s, ''));
-    lines.push('1. Tôi đã cài xong', '2. Tôi đang gặp lỗi', '3. Xem lại từng bước', '', '0. Quay lại');
+    guide.steps.forEach((s, idx) => lines.push(`${idx + 1}. ${s}`, ''));
+    lines.push('1. Tôi đã cài xong', '2. Tôi đang gặp lỗi', '3. Xem lại từng bước', '', 'Gửi menu để quay lại menu chính');
     const t = lines.join('\n');
     this.setStep(userId, 'guide_all', { device, username }, t);
     return [t];
@@ -1143,8 +1145,8 @@ export class ConversationEngine {
     if (['khong lam duoc', 'khong duoc', 'bi loi', 'gap loi'].includes(norm)) {
       const t = ['Đừng lo, mình nhờ người hỗ trợ bạn.', '',
         `Bạn đang vướng ở bước ${i + 1}. Bạn mô tả thêm chỗ vướng rồi gửi nhé, admin sẽ giúp bạn.`,
-        'Nếu gửi ảnh lỗi, hãy che mã riêng và thông tin riêng của bạn.', '',
-        'Gõ hủy để quay lại.'].join('\n');
+        'Nếu gửi ảnh lỗi, hãy che mã truy cập web và thông tin riêng của bạn.', '',
+        'Gửi menu để quay lại menu chính.'].join('\n');
       this.setStep(userId, 'guide_error', { ...conv.data }, t);
       return [t];
     }
@@ -1156,7 +1158,7 @@ export class ConversationEngine {
         '1. Tôi đã cài xong, thấy Gold rồi',
         '2. Tôi chưa thấy Gold, cần hỗ trợ',
         '3. Xem lại từng bước từ đầu', '',
-        '0. Quay lại'].join('\n');
+        'Gửi menu để quay lại menu chính'].join('\n');
       this.setStep(userId, 'guide_all', { device, username }, t);
       return [t];
     }
@@ -1172,7 +1174,7 @@ export class ConversationEngine {
       return this.showMenu(userId, 'BẠN ĐÃ HOÀN THÀNH HƯỚNG DẪN\n\nĐã ghi nhận bạn xác nhận cài xong.\nBạn lên website để cá nhân hóa Locket, hoặc mở lại hướng dẫn khi cần.');
     }
     if (norm === '2') {
-      const t = ['Đừng lo, mình nhờ người hỗ trợ bạn.', '', 'Bạn mô tả chỗ bạn đang vướng rồi gửi nhé.', 'Nếu gửi ảnh lỗi, hãy che mã riêng và thông tin riêng của bạn.', '', 'Gõ hủy để quay lại.'].join('\n');
+      const t = ['Đừng lo, mình nhờ người hỗ trợ bạn.', '', 'Bạn mô tả chỗ bạn đang vướng rồi gửi nhé.', 'Nếu gửi ảnh lỗi, hãy che mã truy cập web và thông tin riêng của bạn.', '', 'Gửi menu để quay lại menu chính.'].join('\n');
       this.setStep(userId, 'guide_error', { ...conv.data }, t);
       return [t];
     }
@@ -1206,7 +1208,7 @@ export class ConversationEngine {
     const guide = this.config.guide[conv.data.device];
     const lines = ['ĐÃ TIẾP NHẬN YÊU CẦU', '', `Mã hỗ trợ: ${id}`, '',
       'Yêu cầu đã được ghi nhận trên hệ thống. Trong lúc chờ, bạn có thể xem lại hướng dẫn bên dưới.'];
-    if (guide) { lines.push('', guide.title, ''); guide.steps.forEach((s) => lines.push(s, '')); }
+    if (guide) { lines.push('', guide.title, ''); guide.steps.forEach((s, idx) => lines.push(`${idx + 1}. ${s}`, '')); }
     return this.showMenu(userId, lines.join('\n'));
   }
   websitePersonalization(userId, username) {
@@ -1247,14 +1249,14 @@ export class ConversationEngine {
         '1. Dùng thử Gold 24 giờ',
         '2. Liên kết Locket đã có bằng mã truy cập',
         '3. Liên hệ hỗ trợ', '',
-        '0. Về menu chính'].join('\n');
+        'Gửi menu để quay lại menu chính'].join('\n');
       this.setStep(userId, 'manage', {}, t);
       return [t];
     }
-    const lines = ['CHỌN LOCKET MUỐN QUẢN LÝ', ''];
+    const lines = ['CHỌN TÊN LOCKET', ''];
     linked.forEach((l, i) => lines.push(`${i + 1}. ${l.username}`));
     if (this.config.allowMultipleUsernames) lines.push('', `${linked.length + 1}. Liên kết thêm Locket`);
-    lines.push('0. Về menu chính');
+    lines.push('Gửi menu để quay lại menu chính');
     const t = lines.join('\n');
     this.setStep(userId, 'manage', {}, t);
     return [t];
@@ -1274,13 +1276,13 @@ export class ConversationEngine {
     const lines = [];
     if (prefix) lines.push(prefix);
     lines.push('LOCKET CỦA BẠN', '', `Tên Locket của bạn: ${username}`, '',
-      '1. Thông tin chi tiết',
+      '1. Xem hạn dùng và thông tin',
       '2. Cá nhân hóa trên website',
       '3. Cài khóa AI',
       '4. Hướng dẫn cài Gold',
       '5. Hủy liên kết với Zalo này',
       '6. Liên hệ hỗ trợ', '',
-      '0. Quay lại');
+      'Gửi menu để quay lại menu chính');
     const t = lines.join('\n');
     this.setStep(userId, 'manage_detail', { username }, t);
     return [t];
@@ -1288,12 +1290,12 @@ export class ConversationEngine {
   async onManageDetail(userId, norm, conv) {
     const username = conv.data.username;
     if (!this.linksFor(userId).some((l) => l.username === username)) {
-      return this.showMenu(userId, `Username ${username} không còn liên kết với Zalo này. Hãy chọn tài khoản khác hoặc xác minh lại.`);
+      return this.showMenu(userId, `Tên Locket ${username} không còn liên kết với Zalo này. Hãy chọn tài khoản khác hoặc xác minh lại.`);
     }
     switch (norm) {
       case '1': {
         const perm = await this.backend.checkPermission({ zaloUserId: userId, username, action: 'view' });
-        if (!perm.allowed) return this.showMenu(userId, `Bạn cần xác minh quyền quản lý username ${username} trước khi tiếp tục.`);
+        if (!perm.allowed) return this.showMenu(userId, `Bạn cần xác minh quyền quản lý tên Locket ${username} trước khi tiếp tục.`);
         const acc = await this.backend.getAccount({ username, zaloUserId: userId });
         const lines = ['THÔNG TIN LOCKET', '', `Tên Locket của bạn: ${acc.username}`,
           `Gói: ${acc.plan ?? 'Chưa có thông tin'}`,
@@ -1330,8 +1332,8 @@ export class ConversationEngine {
       'Trước tiên bạn gửi tên Locket của bạn nhé.',
       'Tên Locket là tên bạn dùng để đăng nhập Locket.',
       'Ví dụ: hina.locket', '',
-      'Bước sau mình sẽ hỏi mã riêng admin đã gửi cho bạn.', '',
-      'Không hiểu thì gõ: trợ giúp. Muốn dừng thì gõ: hủy'].join('\n');
+      'Bước sau mình sẽ hỏi mã truy cập web admin đã gửi cho bạn.', '',
+      'Không hiểu thì gõ: trợ giúp. Quay lại menu chính thì gửi: menu'].join('\n');
     this.setStep(userId, 'link_username', {}, t);
     return [t];
   }
@@ -1339,12 +1341,12 @@ export class ConversationEngine {
     const username = String(text).trim().toLowerCase();
     if (!USERNAME_RE.test(username)) return ['Tên Locket này mình chưa đọc được. Ví dụ tên đúng: hina.locket. Bạn kiểm tra rồi gửi lại nhé.', conv.lastPrompt];
     const owner = this.linkOwner(username);
-    if (owner?.zaloUserId === userId) return this.showManageDetail(userId, username, `Username ${username} đã nằm trong danh sách Locket của bạn.`);
-    if (owner) return this.showMenu(userId, 'Chưa thể liên kết username này. Vui lòng liên hệ hỗ trợ để xác minh quyền quản lý.');
+    if (owner?.zaloUserId === userId) return this.showManageDetail(userId, username, `Tên Locket ${username} đã nằm trong danh sách Locket của bạn.`);
+    if (owner) return this.showMenu(userId, 'Chưa thể liên kết tên Locket này. Vui lòng liên hệ hỗ trợ để xác minh quyền quản lý.');
     const t = ['XÁC MINH QUYỀN QUẢN LÝ', '', `Tên Locket của bạn: ${username}`, '',
-      'Gửi mã riêng mà admin đã gửi cho bạn để tiếp tục. Mã này chứng minh Locket này là của bạn.',
+      'Gửi mã truy cập web mà admin đã gửi cho bạn để tiếp tục. Mã này chứng minh Locket này là của bạn.',
       'Không gửi mật khẩu Locket hoặc mã OTP.', '',
-      'Gõ hủy để dừng.'].join('\n');
+      'Gửi menu để quay lại menu chính.'].join('\n');
     this.setStep(userId, 'link_code', { username }, t);
     return [t];
   }
@@ -1370,7 +1372,7 @@ export class ConversationEngine {
     const username = conv.data.username;
     const owner = this.linkOwner(username);
     if (owner && owner.zaloUserId !== userId) {
-      return this.showMenu(userId, 'Chưa thể liên kết username này. Vui lòng liên hệ hỗ trợ để xác minh quyền quản lý.');
+      return this.showMenu(userId, 'Chưa thể liên kết tên Locket này. Vui lòng liên hệ hỗ trợ để xác minh quyền quản lý.');
     }
     const result = await this.verifyCodeRateLimited(userId, username, String(text).trim());
     if (!result.ok) {
@@ -1382,30 +1384,30 @@ export class ConversationEngine {
         : 'Mã truy cập chưa đúng. Kiểm tra và nhập lại, hoặc liên hệ hỗ trợ nếu bạn không còn mã.');
     }
     this.linkUsername(userId, username, 'access-code');
-    return this.showManageDetail(userId, username, `Đã liên kết username ${username}. Bạn có thể mở Locket của tôi để quản lý.`);
+    return this.showManageDetail(userId, username, `Đã liên kết tên Locket ${username}.`);
   }
   startUnlink(userId, username) {
     const link = this.linksFor(userId).find((l) => l.username === username);
     const last = Date.parse(link?.lastVerifiedAt ?? 0);
     if (this.now() - last > this.config.sensitiveReverifyMs) {
       const t = ['XÁC MINH QUYỀN QUẢN LÝ', '', `Tên Locket của bạn: ${username}`, '',
-        'Gửi lại mã riêng mà admin đã gửi cho bạn để xác minh trước khi hủy liên kết.',
+        'Gửi lại mã truy cập web mà admin đã gửi cho bạn để xác minh trước khi hủy liên kết.',
         'Không gửi mật khẩu Locket hoặc mã OTP.', '',
-        'Gõ hủy để dừng.'].join('\n');
+        'Gửi menu để quay lại menu chính.'].join('\n');
       this.setStep(userId, 'unlink_code', { username }, t);
       return [t];
     }
     const t = ['XÁC NHẬN HỦY LIÊN KẾT', '', `Tên Locket của bạn: ${username}`, '',
       'Zalo này sẽ không còn quyền quản lý tài khoản trên bot.',
       'Locket, đơn hàng và quyền lợi đã có vẫn được giữ nguyên.', '',
-      '1. Xác nhận hủy liên kết', '0. Quay lại'].join('\n');
+      '1. Xác nhận hủy liên kết', 'Gửi menu để quay lại menu chính'].join('\n');
     this.setStep(userId, 'unlink_confirm', { username }, t);
     return [t];
   }
   doUnlink(userId, username) {
     this.store.delete('links', `${userId}:${username}`);
     this.audit('link.removed', userId, username);
-    return this.showMenu(userId, `Đã hủy liên kết username ${username} với Zalo này. Dữ liệu và quyền lợi Locket vẫn được giữ nguyên.`);
+    return this.showMenu(userId, `Đã hủy liên kết tên Locket ${username} với Zalo này. Dữ liệu và quyền lợi Locket vẫn được giữ nguyên.`);
   }
   onUnlinkConfirm(userId, norm, conv) {
     if (norm === '1') return this.doUnlink(userId, conv.data.username);
@@ -1423,10 +1425,10 @@ export class ConversationEngine {
     const orders = this.orders.forUser(userId);
     if (!orders.length) {
       const t = ['ĐƠN HÀNG CỦA TÔI', '',
-        'Chưa có đơn nào hiển thị cho tài khoản Zalo này.', '',
+        'Bạn chưa có đơn nào.', '',
         '1. Dùng thử Gold 24 giờ',
         '2. Hỗ trợ tìm đơn đã mua', '',
-        '0. Về menu chính'].join('\n');
+        'Gửi menu để quay lại menu chính'].join('\n');
       this.setStep(userId, 'orders_empty', {}, t);
       return [t];
     }
@@ -1436,7 +1438,7 @@ export class ConversationEngine {
         `Tên Locket của bạn: ${o.username}`,
         `Tạo lúc: ${formatTimeVN(o.createdAt)}`, '');
     });
-    lines.push('Chọn số để xem chi tiết.', '0. Quay lại');
+    lines.push('Chọn số để xem chi tiết.', 'Gửi menu để quay lại menu chính');
     const t = lines.join('\n');
     this.setStep(userId, 'orders', { orderIds: orders.slice(0, 10).map((o) => o.id) }, t);
     return [t];
@@ -1461,20 +1463,16 @@ export class ConversationEngine {
       `Mã đơn: ${order.code ?? order.id}`,
       `Tên Locket của bạn: ${order.username}`,
       `Gói: ${order.packageCode === 'trial_24h' ? 'Gold dùng thử 24 giờ' : 'Locket Gold'}`,
-      order.price === 0 ? 'Chi phí: không cần chuyển khoản' : `Giá: ${formatVnd(order.price)}`,
+      order.price === 0 ? 'Chi phí: miễn phí' : `Giá: ${formatVnd(order.price)}`,
       `Trạng thái: ${ORDER_STATUS_LABELS[order.status] ?? 'Chưa xác định'}`,
       `Cập nhật lần cuối: ${formatTimeVN(order.updatedAt)}`,
     );
     if (order.expiresAt) lines.push(`Hết hạn: ${formatTimeVN(order.expiresAt)}`);
-    if (order.attempts?.length) {
-      lines.push('', 'Lịch sử xử lý:');
-      order.attempts.forEach((a) => lines.push(`${formatTimeVN(a.at)} — ${a.action}`));
-    }
     if (['awaiting_payment', 'awaiting_confirmation'].includes(order.status)) {
       lines.push('', '1. Tôi đã chuyển khoản', '2. Kiểm tra trạng thái mới nhất',
-        '3. Hỗ trợ về đơn này', '', '0. Quay lại danh sách');
+        '3. Hỗ trợ về đơn này', '', 'Gửi menu để quay lại menu chính');
     } else {
-      lines.push('', '1. Kiểm tra trạng thái mới nhất', '2. Hỗ trợ về đơn này', '', '0. Quay lại danh sách');
+      lines.push('', '1. Kiểm tra trạng thái mới nhất', '2. Hỗ trợ về đơn này', '', 'Gửi menu để quay lại menu chính');
     }
     const t = lines.join('\n');
     this.setStep(userId, 'order_detail', { orderId: order.id, username: order.username }, t);
@@ -1564,11 +1562,11 @@ export class ConversationEngine {
     const lines = ['HỖ TRỢ LOCKET STUDIO', '',
       'Bạn cần hỗ trợ vấn đề gì?',
       'Bạn cứ viết vấn đề của bạn rồi gửi. Ví dụ: mình cài xong mà chưa thấy Gold', '',
-      'Nếu gửi ảnh lỗi, hãy che mã truy cập và thông tin riêng.',
+      'Nếu gửi ảnh lỗi, hãy che mã truy cập web và thông tin riêng.',
       'Không gửi mật khẩu, OTP hoặc khóa AI.', '',
       'Bạn cũng có thể nhắn admin:',
       this.config.adminContactUrl, '',
-      'Gõ hủy để quay lại.'];
+      'Gửi menu để quay lại menu chính.'];
     if (known) lines.splice(2, 0, `Tên Locket của bạn: ${known}`, '');
     if (orderId) lines.splice(known ? 4 : 2, 0, `Đơn liên quan: ${this.orders.byId(orderId)?.code ?? orderId}`, '');
     const t = lines.join('\n');

@@ -22,7 +22,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   greeting: 'Chào bạn! Mình giúp bạn dùng Locket Gold.',
   menuIntro: 'Bạn muốn làm gì? Chỉ cần gõ số rồi gửi. Ví dụ: gõ 1',
   menuLabels: {
-    trial: 'Dùng thử miễn phí 24 giờ', paid: 'Mua Locket Gold (xem giá)',
+    trial: 'Dùng thử miễn phí 24 giờ', paid: 'Mua Locket Gold',
     guide: 'Cài đặt Gold trên iPhone', support: 'Cần người hỗ trợ',
   },
   faqText: '',
@@ -31,7 +31,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     'Trải nghiệm Locket Gold trong 24 giờ, không cần chuyển khoản.',
   ],
   trialConditions: [
-    'Áp dụng theo điều kiện của hệ thống cho từng username. Thời điểm hết hạn được thông báo sau khi kích hoạt thành công.',
+    'Áp dụng theo điều kiện của hệ thống cho từng tên Locket. Thời điểm hết hạn được thông báo sau khi kích hoạt thành công.',
   ],
   // Guide content comes ONLY from here (admin-configured). Empty = not configured;
   // the bot must say so instead of inventing steps/DNS/links.
@@ -56,8 +56,8 @@ export const DEFAULT_CONFIG = Object.freeze({
     account: 'Thông tin chi tiết', notes: 'Ghi chú', frames: 'Khung ảnh Photobooth',
     widget: 'Widget — thông tin và ngày kỷ niệm', reaction: 'Reaction — biểu cảm',
     streak: 'Streak — kiểu hiển thị',
-    goldDate: 'Ngày tham gia Gold', ai: 'AI — trạng thái và cài đặt',
-    dns: 'Hồ sơ cài Gold (DNS)', music: 'Đĩa nhạc',
+    goldDate: 'Ngày tham gia Gold', ai: 'Khóa AI',
+    dns: 'Hồ sơ cài Gold', music: 'Đĩa nhạc',
     bonus: 'Ứng dụng đi kèm', guide: 'Hướng dẫn cài Gold',
     unsupported: 'Tính năng khác và hỗ trợ',
   },
