@@ -3,6 +3,7 @@
 // confirmation screen, with an idempotency key claimed before any await.
 import { normalizeText, formatVnd, formatTimeVN, newId, sleep } from '../util.mjs';
 import { OrderBook, ORDER_STATUS_LABELS, idempotencyKeyFor } from '../orders/orders.mjs';
+import { GROUP_KEYWORDS, GROUP_KEYWORD_LABEL } from './keywords.mjs';
 
 const USERNAME_RE = /^[a-z0-9._]{3,30}$/;
 const PRICE_KEYWORDS = /(^|\s)(bang gia|gia|bao nhieu|mua gold|goi nam|vinh vien)(\s|$)/;
@@ -24,7 +25,7 @@ export class ConversationEngine {
   setStep(userId, step, data = {}, prompt = '') {
     const prev = this.conv(userId) ?? {};
     const next = {
-      zaloUserId: userId, step, data,
+      zaloUserId: userId, step, data, recentGroups: prev.recentGroups ?? [],
       managedUsername: data.username ?? prev.managedUsername ?? null,
       stepToken: (prev.stepToken ?? 0) + 1,
       expiresAt: this.now() + this.config.sessionTtlMs,
@@ -35,6 +36,17 @@ export class ConversationEngine {
   }
   linksFor(userId) { return this.store.all('links').filter((l) => l.zaloUserId === userId); }
   linkOwner(username) { return this.store.all('links').find((l) => l.username === username) ?? null; }
+  rememberUsername(userId, username) {
+    if (!username) return;
+    const prev = this.conv(userId) ?? { zaloUserId: userId, step: 'menu', data: {}, stepToken: 0 };
+    this.store.put('conversations', userId, { ...prev, managedUsername: username });
+  }
+  rememberGroup(userId, group) {
+    if (!group || !GROUP_KEYWORD_LABEL[group]) return;
+    const prev = this.conv(userId) ?? { zaloUserId: userId, step: 'menu', data: {}, stepToken: 0 };
+    const recent = [group, ...(prev.recentGroups ?? []).filter((g) => g !== group)].slice(0, 4);
+    this.store.put('conversations', userId, { ...prev, recentGroups: recent });
+  }
   knownUsername(userId) {
     return this.conv(userId)?.managedUsername ?? this.linksFor(userId)[0]?.username ?? null;
   }
@@ -44,23 +56,61 @@ export class ConversationEngine {
   }
 
   // ---------- texts ----------
-  menuText(userId) {
+  menuText(userId, accounts = null) {
+    const linked = this.linksFor(userId);
     const known = this.knownUsername(userId);
-    const lines = ['LOCKET STUDIO', ''];
-    if (known) lines.push(`Đang quản lý: ${known}`, '');
     const labels = this.config.menuLabels ?? {};
-    lines.push(this.config.greeting || 'Chào bạn! Bạn muốn làm gì hôm nay?', '',
+    const lines = ['LOCKET STUDIO', ''];
+    if (linked.length) {
+      lines.push('Locket của bạn:');
+      for (const l of linked) {
+        const acc = accounts?.get?.(l.username);
+        let detail = '';
+        if (acc?.plan) detail += ` — ${acc.plan}`;
+        if (acc?.expiresAt) {
+          const diff = Date.parse(acc.expiresAt) - this.now();
+          detail += Number.isNaN(diff) ? '' : diff <= 0
+            ? ' — đã hết hạn' : ` — còn khoảng ${Math.ceil(diff / 86400000)} ngày`;
+        }
+        lines.push(`• ${l.username}${l.username === known ? ' (đang chọn)' : ''}${detail}`);
+      }
+      lines.push('');
+    } else {
+      lines.push(this.config.greeting || 'Chào bạn! Dùng thử Gold 24 giờ miễn phí, hoặc xem bảng giá bên dưới.', '');
+    }
+    lines.push(
       `1. ${labels.trial || 'Dùng thử Gold 24 giờ'}`,
       `2. ${labels.paid || 'Bảng giá và mua Gold'}`,
-      '3. Locket của tôi',
+      known ? `3. Quản lý ${known}` : '3. Locket của tôi',
       '4. Đơn hàng của tôi',
       `5. ${labels.guide || 'Hướng dẫn cài Gold'}`,
-      `6. ${labels.support || 'Liên hệ hỗ trợ'}`, '',
-      this.config.menuIntro || 'Gửi số để chọn. Gõ menu để mở lại danh sách này.');
+      `6. ${labels.support || 'Liên hệ hỗ trợ'}`);
+    if (known) {
+      lines.push('', `Thao tác nhanh cho ${known}:`,
+        '7. Cài Gold (DNS)', '8. Cài khóa AI', '9. Ghi chú', '10. Khung ảnh');
+    }
+    const recent = (this.conv(userId)?.recentGroups ?? [])
+      .map((g) => GROUP_KEYWORD_LABEL[g]).filter(Boolean);
+    const hint = recent.length
+      ? `Gõ nhanh mục vừa dùng: ${recent.join(', ')}. Hoặc: giá, hỗ trợ, menu.`
+      : 'Gửi số để chọn, hoặc gõ nhanh: ghi chú, khung, dns, ai, giá, hỗ trợ.';
+    lines.push('', hint);
     return lines.join('\n');
   }
-  showMenu(userId, prefix) {
-    const text = this.menuText(userId);
+  async showMenu(userId, prefix) {
+    let accounts = null;
+    const linked = this.linksFor(userId);
+    if (linked.length && typeof this.management?.backend?.getOverview === 'function') {
+      try {
+        this.syncManagementOwners?.(userId);
+        const r = await Promise.race([
+          this.management.backend.getOverview({ zaloUserId: userId }),
+          new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+        ]);
+        if (r?.accounts) accounts = new Map(r.accounts.map((a) => [a.username, a]));
+      } catch { accounts = null; } // home must render even if overview is down
+    }
+    const text = this.menuText(userId, accounts);
     this.setStep(userId, 'menu', {}, text);
     return prefix ? [prefix, text] : [text];
   }
@@ -98,6 +148,7 @@ export class ConversationEngine {
       this.config.adminContactUrl, '',
       'Bạn có thể sao chép lời nhắn:',
       `“${template}”`, '',
+      '1. Mua cho username khác',
       '0. Quay lại bảng giá',
     ].join('\n');
   }
@@ -163,6 +214,13 @@ export class ConversationEngine {
       this.management?.clearSession?.(zaloUserId);
       return this.startSupport(zaloUserId, {});
     }
+    if (norm.startsWith('ho tro ') && norm.length > 7) {
+      // One-message support: "hỗ trợ <vấn đề>" attaches known context.
+      this.management?.clearSession?.(zaloUserId);
+      const issue = String(text).trim().replace(/^\S+\s+\S+\s+/, '').trim() || String(text).trim();
+      return this.onSupportText(zaloUserId, issue,
+        { data: { username: this.knownUsername(zaloUserId), orderId: null } });
+    }
     if (['faq', 'cau hoi thuong gap', 'cau hoi'].includes(norm) && this.config.faqText) {
       return this.showMenu(zaloUserId, this.config.faqText);
     }
@@ -186,14 +244,33 @@ export class ConversationEngine {
       return this.showMenu(zaloUserId, 'Phiên thao tác đã hết hạn. Vui lòng mở lại mục cần dùng. Đơn đã tạo và dữ liệu đã lưu vẫn được giữ nguyên.');
     }
 
-    if (['menu', 'bat dau', 'start'].includes(norm)) return this.showMenu(zaloUserId);
+    if (['menu', 'bat dau', 'start', 'trang chu', 'home'].includes(norm)) return this.showMenu(zaloUserId);
+    const NAV_STEPS = ['menu', 'price', 'price_contact', 'post_activation', 'orders', 'orders_empty', 'manage', 'manage_detail'];
+    if (NAV_STEPS.includes(conv?.step ?? 'menu')) {
+      const groupByKeyword = GROUP_KEYWORDS;
+      if (['dung thu', 'kich hoat', 'trial'].includes(norm)) return this.startActivation(zaloUserId);
+      if (['quan ly', 'locket cua toi', 'ca nhan hoa'].includes(norm)) return this.startManagement(zaloUserId);
+      if (['don hang', 'don cua toi'].includes(norm)) return this.showOrders(zaloUserId);
+      if (['huong dan', 'cai gold', 'cach cai'].includes(norm)) {
+        return this.startGuide(zaloUserId, this.knownUsername(zaloUserId));
+      }
+      const group = groupByKeyword[norm];
+      if (group) {
+        const username = this.knownUsername(zaloUserId);
+        if (username && this.management?.startAt) {
+          this.syncManagementOwners?.(zaloUserId);
+          return this.management.startAt(zaloUserId, username, group);
+        }
+        return this.startManagement(zaloUserId);
+      }
+    }
     if (norm === 'huy') {
       return this.showMenu(zaloUserId, 'Đã dừng thao tác. Chưa có thay đổi mới nào được lưu.');
     }
     if (norm === 'quay lai') return this.goBack(zaloUserId);
 
     const step = conv?.step ?? 'menu';
-    if (PRICE_KEYWORDS.test(norm) && ['menu', 'price'].includes(step)) {
+    if (PRICE_KEYWORDS.test(norm) && ['menu', 'price', 'post_activation', 'orders', 'orders_empty', 'manage', 'manage_detail'].includes(step)) {
       const t = this.priceText();
       this.setStep(zaloUserId, 'price', {}, t);
       return [t];
@@ -259,6 +336,15 @@ export class ConversationEngine {
       case '4': return this.showOrders(userId);
       case '5': return this.startGuide(userId, this.knownUsername(userId));
       case '6': return this.startSupport(userId, {});
+      case '7': case '8': case '9': case '10': {
+        const group = { 7: 'dns', 8: 'ai', 9: 'notes', 10: 'frames' }[norm];
+        const username = this.knownUsername(userId);
+        if (username && this.management?.startAt) {
+          this.syncManagementOwners?.(userId);
+          return this.management.startAt(userId, username, group);
+        }
+        return this.startManagement(userId);
+      }
       default: return this.invalid(userId, this.conv(userId));
     }
   }
@@ -266,6 +352,19 @@ export class ConversationEngine {
     if (norm === '1' || norm === '2') {
       // Paid choices NEVER create orders / charge / activate.
       const key = norm === '1' ? 'year' : 'lifetime';
+      const known = this.knownUsername(userId);
+      if (known) return this.showPriceContact(userId, key, known);
+      if (!this.linksFor(userId).length) {
+        const t = ['MUA GOLD — NHẬP USERNAME', '',
+          `Gói bạn chọn: ${this.config.packageNames[key]}`,
+          `Giá: ${formatVnd(this.config.prices[key])}`, '',
+          'Gửi username Locket bạn muốn mua gói này.',
+          'Ví dụ: ten.cua.ban',
+          'Chưa quyết định thì gõ: chưa', '',
+          '0. Quay lại bảng giá'].join('\n');
+        this.setStep(userId, 'price_username_input', { packageKey: key }, t);
+        return [t];
+      }
       return this.showPriceUsername(userId, key);
     }
     if (norm === '3') return this.startActivation(userId);
@@ -297,6 +396,14 @@ export class ConversationEngine {
     return this.invalid(userId, conv);
   }
   onPriceUsernameInput(userId, text, conv) {
+    if (normalizeText(text) === '0') {
+      const t = this.priceText();
+      this.setStep(userId, 'price', {}, t);
+      return [t];
+    }
+    if (['chua', 'chua quyet dinh'].includes(normalizeText(text))) {
+      return this.showPriceContact(userId, conv.data.packageKey, null);
+    }
     const username = String(text).trim().toLowerCase();
     if (!USERNAME_RE.test(username)) {
       return ['Username chưa hợp lệ. Yêu cầu: 3–30 ký tự gồm chữ thường, số, dấu chấm hoặc gạch dưới. Hãy kiểm tra và gửi lại.', conv.lastPrompt];
@@ -304,6 +411,7 @@ export class ConversationEngine {
     return this.showPriceContact(userId, conv.data.packageKey, username);
   }
   onPriceContact(userId, norm, conv) {
+    if (norm === '1') return this.showPriceUsername(userId, conv.data.packageKey);
     if (norm === '0') {
       const t = this.priceText();
       this.setStep(userId, 'price', {}, t);
@@ -329,6 +437,9 @@ export class ConversationEngine {
       '',
     ];
     const linked = this.linksFor(userId);
+    if (linked.length === 1) {
+      return this.prepareConfirmation(userId, linked[0].username, offer);
+    }
     if (linked.length) {
       const lines = [...intro, 'Bạn muốn kích hoạt cho username nào?', ''];
       linked.forEach((l, i) => lines.push(`${i + 1}. ${l.username}`));
@@ -597,9 +708,14 @@ export class ConversationEngine {
   }
 
   // ---------- guide / website / personalization ----------
+  guideFor(device) {
+    // Admin-configured guide wins; otherwise the approved built-in guide.
+    // A null admin guide must never make the home guide a dead end.
+    return this.config.guide?.[device] ?? this.config.managementGuide?.[device] ?? null;
+  }
   startGuide(userId, username) {
     // iOS only (owner decision 2026-12-16): no Android guide or option.
-    if (!this.config.guide.iphone) {
+    if (!this.guideFor('iphone')?.steps?.length) {
       return this.showMenu(userId, 'Hướng dẫn này đang được cập nhật. Vui lòng liên hệ hỗ trợ để nhận các bước phù hợp.');
     }
     return this.showGuide(userId, 'iphone', username);
@@ -610,7 +726,7 @@ export class ConversationEngine {
     return this.invalid(userId, conv);
   }
   showGuide(userId, device, username) {
-    const guide = this.config.guide[device];
+    const guide = this.guideFor(device);
     if (!guide) return this.showMenu(userId, 'Hướng dẫn này đang được cập nhật. Vui lòng liên hệ hỗ trợ để nhận các bước phù hợp.');
     const lines = ['HƯỚNG DẪN CÀI GOLD', '', guide.title];
     if (username) lines.push('', `Username: ${username}`);
@@ -632,7 +748,11 @@ export class ConversationEngine {
       return [t];
     }
     if (norm === '3') return this.showGuide(userId, conv.data.device, conv.data.username);
-    if (norm === '0') return this.showMenu(userId);
+    if (norm === '0') {
+      return conv.data.username
+        ? this.showManageDetail(userId, conv.data.username)
+        : this.showMenu(userId);
+    }
     return this.invalid(userId, conv);
   }
   async onGuideError(userId, text, conv) {

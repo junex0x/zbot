@@ -83,6 +83,8 @@ export function createBot({
     onLinkMore: (zaloUserId) => engine.startLink(zaloUserId),
     onUnlink: (zaloUserId, username) => engine.startUnlink(zaloUserId, username),
     onActivateAnother: (zaloUserId) => engine.startActivation(zaloUserId),
+    onSelectUsername: (zaloUserId, username) => engine.rememberUsername(zaloUserId, username),
+    onUseGroup: (zaloUserId, group) => engine.rememberGroup(zaloUserId, group),
   });
   engine.management = theManagement;
   engine.syncManagementOwners = syncOwners;

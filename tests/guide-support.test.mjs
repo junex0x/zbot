@@ -7,12 +7,12 @@ const GUIDE = {
   android: { title: 'Cài Gold trên Android', steps: ['Mở ứng dụng Locket', 'Đăng nhập lại'] },
 };
 
-test('hướng dẫn chỉ từ config; thiếu config thì báo cần cấu hình, không bịa bước', async () => {
+test('hướng dẫn trang chủ dùng bản đã duyệt có sẵn khi admin chưa cấu hình', async () => {
   const bot = makeBot();
   await bot.say('u1', 'menu');
   const r = join(await bot.say('u1', '5'));
-  assert.ok(r.includes('đang được cập nhật'));
-  assert.ok(!r.includes('Bước 1'));
+  assert.ok(r.includes('HƯỚNG DẪN CÀI GOLD'));
+  assert.ok(r.includes('Bước 1'));
 });
 
 test('chỉ iOS: vào thẳng hướng dẫn iPhone; đã cài xong là ghi nhận của khách; gặp lỗi hỏi bước', async () => {
@@ -44,10 +44,10 @@ test('cá nhân hóa website: URL không chứa bí mật; cá nhân hóa trong 
   await bot.say('u1', 'menu');
   const choice = join(await bot.say('u1', '3'));
   assert.ok(choice.includes('Username: rosa.locket'));
-  const groups = join(await bot.say('u1', '2'));
+  const groups = join(await bot.say('u1', '1'));
   assert.ok(groups.includes('Ghi chú') && groups.includes('Khung ảnh Photobooth'));
   assert.ok(!groups.includes('Streak')); // nhóm tắt trong config thì ẩn
-  const notes = join(await bot.say('u1', '2')); // Ghi chú
+  const notes = join(await bot.say('u1', '4')); // Ghi chú
   assert.ok(notes.includes('Thêm ghi chú'));
   await bot.say('u1', '1'); // thêm ghi chú mới
   const applied = join(await bot.say('u1', 'Chào buổi sáng'));

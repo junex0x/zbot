@@ -6,7 +6,9 @@ export function normalizeText(s) {
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/đ/g, 'd').replace(/Đ/g, 'D')
-    .toLowerCase().trim().replace(/\s+/g, ' ');
+    .toLowerCase().trim().replace(/\s+/g, ' ')
+    .replace(/^([0-9]+)[.)]$/, '$1') // "1." / "1)" still pick item 1
+    .replace(/[!?.,;:~]+$/g, '').trim(); // trailing punctuation on keywords
 }
 
 export function formatVnd(amount) {

@@ -33,24 +33,30 @@ import {
   REACTION_PRESETS, STREAK_STYLES, MUSIC_AUDIO_MODES, MUSIC_PRESETS, BONUS_APPS,
 } from './validate.mjs';
 import { ANDROID_GUIDE_MISSING } from './guide.mjs';
+import { GROUP_KEYWORDS } from '../../conversation/keywords.mjs';
 
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim().replace(/\s+/g, ' ');
+  .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim().replace(/\s+/g, ' ')
+  .replace(/^([0-9]+)[.)]$/, '$1').replace(/[!?.,;:~]+$/g, '').trim();
 
 export const MANAGEMENT_GROUPS = [
-  { id: 'account', label: 'Thông tin chi tiết' },
-  { id: 'notes', label: 'Ghi chú' },
-  { id: 'frames', label: 'Khung ảnh Photobooth' },
-  { id: 'widget', label: 'Widget — thông tin và ngày kỷ niệm' },
-  { id: 'reaction', label: 'Reaction — biểu cảm' },
-  { id: 'streak', label: 'Streak — kiểu hiển thị' },
-  { id: 'goldDate', label: 'Ngày tham gia Gold' },
-  { id: 'ai', label: 'AI — trạng thái và cài đặt' },
-  { id: 'dns', label: 'Hồ sơ cài Gold (DNS)' },
-  { id: 'music', label: 'Đĩa nhạc' },
-  { id: 'bonus', label: 'Ứng dụng đi kèm' },
-  { id: 'guide', label: 'Hướng dẫn cài Gold' },
-  { id: 'unsupported', label: 'Tính năng khác và hỗ trợ' },
+  // Cài đặt Gold
+  { id: 'guide', label: 'Hướng dẫn cài Gold', section: 'Cài đặt Gold' },
+  { id: 'dns', label: 'Hồ sơ cài Gold (DNS)', section: 'Cài đặt Gold' },
+  { id: 'ai', label: 'AI — trạng thái và cài đặt', section: 'Cài đặt Gold' },
+  // Cá nhân hóa
+  { id: 'notes', label: 'Ghi chú', section: 'Cá nhân hóa' },
+  { id: 'frames', label: 'Khung ảnh Photobooth', section: 'Cá nhân hóa' },
+  { id: 'widget', label: 'Widget — thông tin và ngày kỷ niệm', section: 'Cá nhân hóa' },
+  { id: 'reaction', label: 'Reaction — biểu cảm', section: 'Cá nhân hóa' },
+  { id: 'streak', label: 'Streak — kiểu hiển thị', section: 'Cá nhân hóa' },
+  { id: 'goldDate', label: 'Ngày tham gia Gold', section: 'Cá nhân hóa' },
+  { id: 'music', label: 'Đĩa nhạc', section: 'Cá nhân hóa' },
+  { id: 'bonus', label: 'Ứng dụng đi kèm', section: 'Cá nhân hóa' },
+  // Tài khoản
+  { id: 'account', label: 'Thông tin chi tiết', section: 'Tài khoản' },
+  { id: 'access-code', label: 'Xem lại mã truy cập', section: 'Tài khoản' },
+  { id: 'unsupported', label: 'Tính năng khác và hỗ trợ', section: 'Tài khoản' },
 ];
 
 const UNSUPPORTED_TEXT = [
@@ -64,7 +70,7 @@ const UNSUPPORTED_TEXT = [
 
 export class ManagementHandler {
   constructor({ backend, config = {}, linksFor, logger = null, now = () => Date.now(), downloader = null,
-    onLinkMore = null, onUnlink = null, onActivateAnother = null }) {
+    onLinkMore = null, onUnlink = null, onActivateAnother = null, onSelectUsername = null, onUseGroup = null }) {
     if (!backend) throw new Error('ManagementHandler cần backend client');
     this.backend = backend;
     this.config = config;
@@ -76,6 +82,8 @@ export class ManagementHandler {
     this.onLinkMore = onLinkMore; // async (userId) -> replies[]
     this.onUnlink = onUnlink; // async (userId, username) -> replies[]
     this.onActivateAnother = onActivateAnother; // async (userId) -> replies[] (core startActivation)
+    this.onSelectUsername = onSelectUsername; // (userId, username) -> remember last managed
+    this.onUseGroup = onUseGroup; // (userId, group) -> recent shortcuts on home
     this.sessions = new Map();
   }
 
@@ -163,6 +171,11 @@ export class ManagementHandler {
         for (const acc of r?.accounts ?? []) {
           if (acc?.username && map.has(acc.username)) map.set(acc.username, acc);
         }
+        const missing = usernames.filter((u) => !map.get(u));
+        await Promise.all(missing.map(async (u) => {
+          try { map.set(u, await this.backend.getAccount({ zaloUserId: userId, username: u })); }
+          catch { /* stays null: degraded line for this account only */ }
+        }));
         return map;
       } catch { /* fall through to per-account reads */ }
     }
@@ -246,17 +259,18 @@ export class ManagementHandler {
   }
 
   async #choice(userId, username, prefixFrame = null) {
+    this.onSelectUsername?.(userId, username);
     const [usernames, accounts] = await Promise.all([
       this.#usernames(userId),
       this.#accountsByUsername(userId, [username]),
     ]);
     const actions = [
-      ['website', 'Cá nhân hóa trên website'],
       ['in-bot', 'Cá nhân hóa trong bot'],
-      ['guide', 'Hướng dẫn cài Gold'],
       ['dns', 'Cài Gold (DNS)'],
       ['ai', 'Cài khóa AI'],
+      ['guide', 'Hướng dẫn cài Gold'],
       ['access-code', 'Xem lại mã truy cập'],
+      ['website', 'Cá nhân hóa trên website'],
     ];
     if (usernames.length > 1) actions.push(['switch', 'Đổi username']);
     if (this.onActivateAnother) actions.push(['activate-another', 'Mua/kích hoạt Gold cho username khác']);
@@ -291,6 +305,7 @@ export class ManagementHandler {
   }
 
   #accessCodeReturn(userId, username, returnTo, frame) {
+    if (returnTo === 'menu') return this.#menu(userId, username, frame);
     return returnTo === 'account'
       ? this.#accountQuickMenu(userId, username, null, frame)
       : this.#choice(userId, username, frame);
@@ -336,8 +351,12 @@ export class ManagementHandler {
     const groups = MANAGEMENT_GROUPS.filter((g) => this.#groupEnabled(g.id));
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push('CÁ NHÂN HÓA LOCKET', '', `Username: ${username}`, '');
-    groups.forEach((g, i) => lines.push(`${i + 1}. ${g.label}`));
+    lines.push('QUẢN LÝ LOCKET', '', `Username: ${username}`);
+    let section = null;
+    groups.forEach((g, i) => {
+      if (g.section !== section) { section = g.section; lines.push('', section.toUpperCase()); }
+      lines.push(`${i + 1}. ${g.label}`);
+    });
     lines.push('', '0. Quay lại');
     return this.#set(userId, 'mgmt_menu', { username, groups: groups.map((g) => g.id) }, lines.join('\n'));
   }
@@ -351,13 +370,22 @@ export class ManagementHandler {
     if (!s) return null;
     if (this.now() > s.expiresAt) {
       this.#clear(userId);
-      return ['Phiên thao tác đã hết hạn. Vui lòng mở lại mục cần dùng. Đơn đã tạo và dữ liệu đã lưu vẫn được giữ nguyên.'];
+      return ['Phiên thao tác đã hết hạn. Gõ menu để mở lại, hoặc gõ tên mục như ghi chú, khung, dns. Đơn đã tạo và dữ liệu đã lưu vẫn được giữ nguyên.'];
     }
-    const n = norm(text);
-    if (n === 'menu') { this.#clear(userId); return null; } // core shows main menu
-    if (n === 'huy') {
-      const { username } = s.data;
-      return username ? this.#menu(userId, username, 'Đã dừng thao tác. Chưa có thay đổi mới nào được lưu.') : (this.#clear(userId), ['Đã dừng thao tác. Chưa có thay đổi mới nào được lưu.']);
+    let n = norm(text);
+    if (['menu', 'trang chu', 'home'].includes(n)) { this.#clear(userId); return null; } // core shows home
+    if (n === 'huy') { this.#clear(userId); return null; } // core cancels to home
+    if (n === 'quay lai') n = '0'; // consistent back everywhere
+    // Keyword shortcuts jump between groups from any list screen (never
+    // from a text/file input step, where the word may be content).
+    const NAV_STEPS = ['mgmt_choose_username', 'mgmt_choice', 'mgmt_menu',
+      'mgmt_account_quick', 'mgmt_notes', 'mgmt_frames', 'mgmt_widget',
+      'mgmt_reaction', 'mgmt_streak', 'mgmt_gold_date', 'mgmt_ai',
+      'mgmt_dns', 'mgmt_music', 'mgmt_bonus', 'mgmt_guide'];
+    const groupByKeyword = GROUP_KEYWORDS;
+    if (NAV_STEPS.includes(s.step) && groupByKeyword[n] && s.data.username) {
+      try { return await this.#openGroup(userId, s.data.username, groupByKeyword[n]); }
+      catch (e) { return this.#menu(userId, s.data.username, this.#errorText(e, s.data.username)); }
     }
     try {
       return await this.#dispatch(userId, s, n, String(text ?? ''), event);
@@ -395,18 +423,17 @@ export class ManagementHandler {
         const action = (s.data.actions ?? [])[Number(n) - 1];
         switch (action) {
           case 'website':
-            this.#clear(userId);
-            return [[
+            return this.#set(userId, 'mgmt_website', { username }, [
               'CÁ NHÂN HÓA TRÊN WEBSITE', '',
               `Username: ${username}`, '',
               'Mở trang quản lý:',
               this.#siteUrl(), '',
               'Đăng nhập bằng username và mã truy cập của bạn, sau đó chọn mục muốn chỉnh và lưu thay đổi.', '',
-              'Bạn cũng có thể tiếp tục chỉnh ngay trong bot.',
-            ].join('\n')];
+              '0. Quay lại',
+            ].join('\n'));
           case 'in-bot': {
             const g = await this.#guard(userId, username);
-            return g.error ? (this.#clear(userId), [g.error]) : this.#menu(userId, username);
+            return g.error ? this.#choice(userId, username, g.error) : this.#menu(userId, username);
           }
           case 'guide': return this.#guideDevice(userId, username);
           case 'dns': return this.#openGroup(userId, username, 'dns');
@@ -424,6 +451,10 @@ export class ManagementHandler {
             return this.#invalid(s);
           default: return this.#invalid(s);
         }
+      }
+      case 'mgmt_website': {
+        if (n === '0') return this.#choice(userId, username);
+        return this.#invalid(s);
       }
       case 'mgmt_account_quick': {
         if (n === '0') return this.#menu(userId, username);
@@ -465,7 +496,7 @@ export class ManagementHandler {
   }
 
   #invalid(s) {
-    return ['Lựa chọn chưa hợp lệ. Gửi số đang có trong danh sách bên dưới, hoặc gõ menu để về trang chính.', s.lastPrompt];
+    return ['Chưa đúng lựa chọn. Gửi một số trong danh sách bên dưới, gõ quay lại để lùi một bước, hoặc menu để về trang chính.', s.lastPrompt];
   }
 
   #guideDevice(userId, username) {
@@ -494,13 +525,15 @@ export class ManagementHandler {
   }
 
   async #openGroup(userId, username, group) {
+    this.onUseGroup?.(userId, group);
     if (!this.#groupEnabled(group)) {
       return this.#menu(userId, username, 'Chức năng này đang tạm dừng. Bạn có thể dùng website nếu mục tương ứng còn hoạt động, hoặc liên hệ hỗ trợ.');
     }
     if (group === 'guide') return this.#guideDevice(userId, username);
+    if (group === 'access-code') return this.#accessCodeConfirm(userId, username, 'menu');
     if (group === 'unsupported') return this.#menu(userId, username, UNSUPPORTED_TEXT);
     const g = await this.#guard(userId, username);
-    if (g.error) { this.#clear(userId); return [g.error]; }
+    if (g.error) return this.#choice(userId, username, g.error);
     const expiredNote = g.expired ? '\nQuyền chỉnh sửa hiện đã hết hạn. Bạn vẫn có thể xem thông tin được phép.' : '';
     switch (group) {
       case 'account': return this.#account(userId, username, expiredNote);
@@ -716,19 +749,24 @@ export class ManagementHandler {
   }
 
   async #savePreference(userId, username, field, value, label) {
+    const backToGroup = (prefix) => field === 'reaction_preset'
+      ? this.#reaction(userId, username, prefix)
+      : field === 'streak_style'
+        ? this.#streak(userId, username, prefix)
+        : this.#widget(userId, username, prefix);
     const v = validatePreferenceField(field, value);
-    if (!v.ok) return this.#menu(userId, username, v.error);
+    if (!v.ok) return backToGroup(v.error);
     const g = await this.#guard(userId, username, { write: true });
-    if (g.error) return this.#menu(userId, username, g.error);
+    if (g.error) return backToGroup(g.error);
     await this.#prefs(userId, username); // fresh read before edit
     try {
       await this.backend.savePreferences({ zaloUserId: userId, username, fields: v.fields });
-    } catch (e) { return this.#menu(userId, username, this.#errorText(e, username)); }
+    } catch (e) { return backToGroup(this.#errorText(e, username)); }
     const after = await this.#prefs(userId, username); // read-back confirm
     this.#log('preferences.save', username);
     const shown = field.endsWith('date') || field === 'birthday'
       ? formatDateVN(after[field]) : (after[field] ?? 'Chưa đặt');
-    return this.#menu(userId, username,
+    return backToGroup(
       ['ĐÃ CẬP NHẬT', '', `Username: ${username}`, `Mục: ${label}`, `Giá trị mới: ${shown}`].join('\n'));
   }
 
@@ -756,16 +794,23 @@ export class ManagementHandler {
         ? 'Tài khoản đang dùng khóa chung. Hạn mức được tính chung, không phải số lượt dùng riêng của username này.'
         : 'Hiện chưa có dữ liệu lượt dùng AI riêng cho username này.', '',
       '1. Gắn hoặc đổi khóa AI trong bot');
-    if (ai.configured) lines.push('2. Kiểm tra khóa AI đang gắn');
-    lines.push('3. Hướng dẫn cài AI trên website');
-    if (ai.configured) lines.push('4. Xóa khóa AI đang gắn');
+    const aiActions = ['attach'];
+    if (ai.configured) { aiActions.push('test'); lines.push(`${aiActions.length}. Kiểm tra khóa AI đang gắn`); }
+    aiActions.push('guide'); lines.push(`${aiActions.length}. Hướng dẫn cài AI trên website`);
+    if (ai.configured) { aiActions.push('delete'); lines.push(`${aiActions.length}. Xóa khóa AI đang gắn`); }
     lines.push('', '0. Quay lại', '',
       'Chỉ gửi khóa AI trong cuộc trò chuyện riêng này khi bot yêu cầu, và xóa tin chứa khóa sau khi gắn xong.');
-    return this.#set(userId, 'mgmt_ai', { username, configured: ai.configured }, lines.join('\n'));
+    return this.#set(userId, 'mgmt_ai', { username, configured: ai.configured, actions: aiActions }, lines.join('\n'));
   }
 
   async #dns(userId, username, prefixFrame = null) {
-    const lines = ['HỒ SƠ CÀI GOLD (DNS)', '', `Username: ${username}`, '',
+    let status = null;
+    try {
+      const r = await this.backend.getDns({ zaloUserId: userId, username });
+      status = r?.dnsUrl ? 'Đã có link cài đặt (chọn 1 để xem).' : 'Chưa có link cài đặt. Chọn 2 để tạo link mới.';
+    } catch { status = null; } // status is a convenience, never block the screen
+    const lines = ['HỒ SƠ CÀI GOLD (DNS)', '', `Username: ${username}`,
+      ...(status ? [`Trạng thái: ${status}`] : []), '',
       '1. Xem link cài đặt', '2. Tạo link cài đặt mới', '3. Hướng dẫn cài Gold', '', '0. Quay lại'];
     // The prefix frame may contain the DNS link: keep it out of the
     // session prompt so an invalid reply never resends the link.
@@ -781,7 +826,9 @@ export class ManagementHandler {
     lines.push('ĐĨA NHẠC', '', `Username: ${username}`,
       `Hiệu ứng: ${m.fx_enabled ? 'Bật' : 'Tắt'}`,
       `Âm thanh: ${m.audio_mode === 'preset' ? 'Nhạc có sẵn' : (m.audio_mode ?? 'Chưa có thông tin')}`,
-      `Bản nhạc: ${m.preset ?? 'Chưa chọn'}`, '',
+      `Bản nhạc: ${m.preset ?? 'Chưa chọn'}`,
+      `Ảnh đĩa nhạc: ${m.disc ? 'Đã có' : 'Chưa tải'}`,
+      `Âm thanh riêng: ${m.audio ? 'Đã có' : 'Chưa tải'}`, '',
       '1. Bật hoặc tắt hiệu ứng', '2. Đổi chế độ âm thanh', '3. Chọn nhạc có sẵn',
       '4. Tải ảnh đĩa nhạc', '5. Tải âm thanh đĩa nhạc',
       '6. Xóa ảnh đĩa nhạc đang dùng', '7. Xóa âm thanh đang dùng',
@@ -842,8 +889,10 @@ export class ManagementHandler {
         }
         if (action === 'pinned-snow' || action === 'notes-snow') {
           const target = action === 'pinned-snow' ? 'pinned' : 'notes';
+          const currentSnow = target === 'pinned' ? pinned?.snow : notes.find((x) => x.snow !== undefined)?.snow;
           const t = ['HIỆU ỨNG TUYẾT RƠI', '', `Username: ${username}`,
-            target === 'pinned' ? 'Áp dụng cho: ghi chú ghim' : 'Áp dụng cho: ghi chú', '',
+            target === 'pinned' ? 'Áp dụng cho: ghi chú ghim' : 'Áp dụng cho: ghi chú',
+            ...(currentSnow !== undefined ? [`Hiện tại: ${currentSnow ? 'Bật' : 'Tắt'}`] : []), '',
             '1. Bật tuyết rơi', '2. Tắt tuyết rơi', '', '0. Quay lại'].join('\n');
           return this.#set(userId, 'mgmt_note_snow', { username, target }, t);
         }
@@ -1291,7 +1340,8 @@ export class ManagementHandler {
       // ----- ai -----
       case 'mgmt_ai': {
         if (n === '0') return back();
-        if (n === '1') {
+        const aiAction = (s.data.actions ?? [])[Number(n) - 1];
+        if (aiAction === 'attach') {
           const t = ['GẮN KHÓA AI TRONG BOT', '', `Username: ${username}`, '',
             'Lưu ý trước khi gửi khóa:',
             '- Khóa bạn gửi sẽ nằm trong lịch sử cuộc trò chuyện Zalo này.',
@@ -1301,7 +1351,7 @@ export class ManagementHandler {
             '1. Tôi hiểu, tiếp tục gắn khóa', '0. Quay lại'].join('\n');
           return this.#set(userId, 'mgmt_ai_attach_warn', { username }, t);
         }
-        if (n === '2' && s.data.configured) {
+        if (aiAction === 'test') {
           const g = await this.#guard(userId, username, { write: true });
           if (g.error) return this.#ai(userId, username, g.error);
           try {
@@ -1314,7 +1364,7 @@ export class ManagementHandler {
                 : 'Chưa xác định được trạng thái khóa AI. Bạn thử kiểm tra lại sau ít phút nhé.');
           } catch (e) { return this.#ai(userId, username, this.#errorText(e, username)); }
         }
-        if (n === '3') {
+        if (aiAction === 'guide') {
           const lines = [
             'CÀI ĐẶT AI TRÊN WEBSITE', '',
             `Username: ${username}`, '',
@@ -1328,7 +1378,7 @@ export class ManagementHandler {
           if (aiGuide?.steps?.length) lines.push('', aiGuide.title, '', ...aiGuide.steps);
           return this.#ai(userId, username, lines.join('\n'));
         }
-        if (n === '4' && s.data.configured) {
+        if (aiAction === 'delete') {
           const t = ['XÓA KHÓA AI', '', `Username: ${username}`, '',
             'AI có thể không sử dụng được cho đến khi bạn cấu hình lại.', '',
             '1. Xác nhận xóa khóa', '0. Giữ nguyên'].join('\n');
@@ -1579,28 +1629,20 @@ export class ManagementHandler {
         if (n === '0') return back();
         const app = BONUS_APPS[Number(n) - 1];
         if (!app) return this.#invalid(s);
-        const current = s.data.apps?.[app.id];
-        const target = current !== true;
-        const t = ['XÁC NHẬN THAY ĐỔI ỨNG DỤNG', '', `Username: ${username}`,
-          `Ứng dụng: ${app.label}`, `Thao tác: ${target ? 'Bật' : 'Tắt'}`, '',
-          '1. Xác nhận', '0. Giữ nguyên'].join('\n');
-        return this.#set(userId, 'mgmt_bonus_confirm', { username, app: app.id, label: app.label, enabled: target }, t);
-      }
-      case 'mgmt_bonus_confirm': {
-        if (n === '0') return this.#bonus(userId, username);
-        if (n !== '1') return this.#invalid(s);
+        // Reversible toggle: apply immediately, read back, report.
+        const target = s.data.apps?.[app.id] !== true;
         const g = await this.#guard(userId, username, { write: true });
         if (g.error) return this.#bonus(userId, username, g.error);
         try {
-          await this.backend.setBonusApp({ zaloUserId: userId, username, app: s.data.app, enabled: s.data.enabled });
+          await this.backend.setBonusApp({ zaloUserId: userId, username, app: app.id, enabled: target });
           const { apps } = await this.backend.getBonusApps({ zaloUserId: userId, username });
           this.#log('bonus.set', username);
-          if (apps?.[s.data.app] !== s.data.enabled) {
+          if (apps?.[app.id] !== target) {
             return this.#bonus(userId, username,
-              `Thay đổi đang được kiểm tra. Chưa thể xác nhận trạng thái ${s.data.label} của username ${username}. Bạn có thể tải lại thông tin; chưa cần gửi lại thao tác.`);
+              `Thay đổi đang được kiểm tra. Chưa thể xác nhận trạng thái ${app.label} của username ${username}. Bạn có thể tải lại thông tin; chưa cần gửi lại thao tác.`);
           }
           return this.#bonus(userId, username,
-            `Đã cập nhật ứng dụng ${s.data.label} cho username ${username}. Trạng thái: ${s.data.enabled ? 'Bật' : 'Tắt'}.`);
+            `Đã cập nhật ứng dụng ${app.label} cho username ${username}. Trạng thái: ${target ? 'Bật' : 'Tắt'}.`);
         } catch (e) { return this.#bonus(userId, username, this.#errorText(e, username)); }
       }
       default:

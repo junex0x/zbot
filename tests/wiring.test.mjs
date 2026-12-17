@@ -9,11 +9,11 @@ test('menu 3 -> management; sự kiện vào mgmt trước; menu rơi về core'
   await bot.say('u1', '0');
   const choice = join(await bot.say('u1', 'menu')) && join(await bot.say('u1', '3'));
   assert.ok(choice.includes('Cá nhân hóa trong bot'));
-  const groups = join(await bot.say('u1', '2'));
+  const groups = join(await bot.say('u1', '1'));
   for (const label of ['Thông tin chi tiết', 'Khung ảnh Photobooth', 'AI', 'DNS', 'Đĩa nhạc']) {
     assert.ok(groups.includes(label), label);
   }
-  const account = join(await bot.say('u1', '1'));
+  const account = join(await bot.say('u1', '12'));
   assert.ok(account.includes('wiring.locket'));
   assert.ok(join(await bot.say('u1', 'menu')).includes('1. Dùng thử Gold 24 giờ'));
   // Chưa liên kết: menu 3 vẫn là luồng liên kết bằng mã truy cập của core
@@ -67,7 +67,7 @@ test('config_sync: nhóm photobooth/ai/music/dns ánh xạ sang management, conf
   assert.equal(bot.engine.config, bot.config);
   assert.equal(bot.management.config, bot.config);
   await bot.say('u1', 'menu'); await bot.say('u1', '3');
-  const groups = join(await bot.say('u1', '2'));
+  const groups = join(await bot.say('u1', '1'));
   assert.ok(!groups.includes('Khung ảnh Photobooth'));
   assert.ok(!groups.includes('Đĩa nhạc'));
   assert.ok(groups.includes('Ghi chú'));
@@ -108,8 +108,8 @@ test('đính kèm qua core: khung Photobooth tải bằng downloader được n�
     downloader: async ({ url, maxBytes }) => { downloads.push({ url, maxBytes }); return png; },
   });
   await bot.activate('u1', 'frame.locket');
-  await bot.say('u1', 'menu'); await bot.say('u1', '3'); await bot.say('u1', '2');
-  const frames = join(await bot.say('u1', '3')); // Khung ảnh Photobooth
+  await bot.say('u1', 'menu'); await bot.say('u1', '3'); await bot.say('u1', '1');
+  const frames = join(await bot.say('u1', '5')); // Khung ảnh Photobooth
   assert.ok(frames.includes('Thêm khung mới'));
   await bot.say('u1', '1'); // thêm khung
   await bot.say('u1', 'Khung hoa'); // tên
@@ -145,10 +145,10 @@ test('báo cáo hội thoại lên hàng đợi admin: throttle theo bước, kh
   assert.equal(events.length, 2);
   assert.equal(events[1].payload.step, 'price');
   assert.equal(events[1].payload.displayName, 'Tên Khách');
-  await send('1'); // chọn gói -> bước chọn username
+  await send('1'); // chọn gói -> liên hệ ngay với username đang chọn
   events = queue.events.filter((e) => e.type === 'conversation');
   assert.equal(events.length, 3);
-  assert.equal(events[2].payload.step, 'price_username');
+  assert.equal(events[2].payload.step, 'price_contact');
   // Tin nhóm/tin của mình không báo cáo
   await bot.handleEvent({ eventId: 'rep_g', zaloUserId: 'u1', text: 'menu', isGroup: true, displayName: 'Tên Khách' });
   await bot.handleEvent({ eventId: 'rep_o', zaloUserId: 'u1', text: 'menu', isOwn: true, displayName: 'Tên Khách' });

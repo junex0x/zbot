@@ -53,11 +53,11 @@ test('nhiều username, hủy liên kết giữ nguyên đơn/quyền lợi, hi�
   await bot.activate('u1', 'olaf.locket');
   await bot.say('u1', '0');
   const menu = join(await bot.say('u1', 'menu'));
-  assert.ok(menu.includes('Đang quản lý: olaf.locket'));
+  assert.ok(menu.includes('olaf.locket (đang chọn)'));
   const detail = join(await bot.say('u1', '3'));
   assert.ok(detail.includes('Username: olaf.locket'));
   assert.ok(detail.includes('Cá nhân hóa trong bot'));
-  assert.ok(detail.includes('4. Cài Gold (DNS)') && detail.includes('5. Cài khóa AI') && detail.includes('6. Xem lại mã truy cập'));
+  assert.ok(detail.includes('2. Cài Gold (DNS)') && detail.includes('3. Cài khóa AI') && detail.includes('5. Xem lại mã truy cập'));
   const confirm = join(await bot.say('u1', '9')); // hủy liên kết
   assert.ok(confirm.includes('vẫn được giữ nguyên'));
   const done = join(await bot.say('u1', '1'));

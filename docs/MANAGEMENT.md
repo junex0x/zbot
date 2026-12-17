@@ -5,6 +5,25 @@ không đăng nhập Zalo, không gửi tin thật. Nguồn sự thật: `docs/S
 (bảng ánh xạ §3), contract verified 29 operation (2026-12-03), connector
 Caidat, `api-reference.json` (hướng dẫn Gold).
 
+## Luồng hội thoại (thiết kế lại 16/12/2026)
+
+- Trang chính: khách cũ thấy mọi username kèm gói/hạn/số ngày còn lại
+  (overview, lỗi thì vẫn hiện danh sách), username đang chọn được đánh dấu
+  và nhớ qua các phiên; khách mới thấy lời chào ngắn + 6 mục cố định.
+- Điều hướng nhất quán mọi màn: `0`/`quay lại` lùi một bước, `menu`/`trang
+  chủ` về trang chính, `hủy` dừng thao tác về trang chính. Nhập sai hiện lại
+  màn hiện tại kèm gợi ý, không ngõ cụt.
+- Từ khóa tắt từ trang chính và mọi màn danh sách quản lý: `ghi chú`,
+  `khung`, `widget`, `reaction`, `streak`, `dns`, `ai`, `mã truy cập`,
+  `đĩa nhạc`, `giá`, `đơn hàng`, `hướng dẫn`, `hỗ trợ <vấn đề>` (một tin).
+- Mua gói trả phí: username đang chọn đi thẳng màn liên hệ admin; chưa có
+  username thì nhập thẳng hoặc gõ `chưa`. Kích hoạt: một username đã liên
+  kết đi thẳng màn xác nhận.
+- Menu quản lý nhóm 3 phần: CÀI ĐẶT GOLD (hướng dẫn/DNS/AI), CÁ NHÂN HÓA
+  (ghi chú/khung/widget/reaction/streak/ngày Gold/đĩa nhạc/ứng dụng),
+  TÀI KHOẢN (thông tin/mã truy cập/tính năng khác).
+- Test hành trình: `tests/journeys.test.mjs` đếm số tin từng luồng.
+
 ## File
 
 | File | Nội dung |
