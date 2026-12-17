@@ -18,7 +18,7 @@ test('kích hoạt 24 giờ: xác nhận rõ ràng, thành công kèm hạn th�
   assert.ok(done.includes('KÍCH HOẠT THÀNH CÔNG'));
   assert.ok(done.includes('alice.locket') && done.includes('Hết hạn hiện tại:'));
   assert.ok(done.includes('giờ Việt Nam'));
-  for (const s of ['cài từng bước', 'Chỉnh sửa Locket của tôi', 'Cần người hỗ trợ']) {
+  for (const s of ['LINK CÀI ĐẶT GOLD', 'MÃ TRUY CẬP WEB', 'NHỚ CÀI KHÓA AI', 'Cần người hỗ trợ']) {
     assert.ok(done.toLowerCase().includes(s.toLowerCase()), s);
   }
   const orders = bot.store.all('orders');
@@ -131,16 +131,16 @@ test('đơn hết hạn hiển thị đúng; DNS/mã chỉ gửi khi backend cho
   const order = bot.store.all('orders')[0];
   bot.engine.orders.update(order, { status: 'expired' });
   await bot.say('u1', 'menu');
-  const list = join(await bot.say('u1', '5')); // đơn hàng ở trang chủ khách cũ
+  const list = join(await bot.say('u1', 'đơn hàng'));
   assert.ok(list.includes('Đã hết hạn'));
 });
 
 test('sau kích hoạt: cài khóa AI và xem lại mã truy cập qua management', async () => {
   const bot = makeBot();
   const done = join(await bot.activate('u1', 'post.locket'));
-  assert.ok(done.includes('2. Cài khóa AI'));
-  assert.ok(done.includes('3. Xem lại mã riêng'));
-  const ai = join(await bot.say('u1', '2')); // deep-link nhóm AI
+  assert.ok(done.includes('Gõ 1 để cài khóa AI ngay tại đây'));
+  assert.ok(done.includes('3. Xem lại mã truy cập web'));
+  const ai = join(await bot.say('u1', '1')); // deep-link nhóm AI
   assert.ok(ai.includes('AI — KHÓA AI CỦA BẠN'));
   assert.ok(ai.includes('Tên Locket của bạn: post.locket'));
   await bot.say('u1', 'menu');

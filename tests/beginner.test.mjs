@@ -9,7 +9,9 @@ test('beginner: trang chủ khách mới chỉ 4 lựa chọn, có ví dụ gõ 
   const bot = makeBot();
   const home = join(await bot.say('u1', 'xin chào'));
   assert.ok(home.includes('1. Dùng thử miễn phí 24 giờ'));
-  assert.ok(home.includes('3. Tôi đã mua rồi, muốn cài đặt'));
+  assert.ok(home.includes('3. Xem đơn hàng và thông tin của tôi'));
+  assert.ok(home.includes('Đã mua rồi'));
+  assert.ok(!home.includes('Chỉnh sửa Locket'));
   assert.ok(home.includes('Ví dụ: muốn dùng thử miễn phí thì gõ 1'));
   assert.ok(!home.includes('\n5.'));
 });
@@ -38,7 +40,10 @@ test('beginner: "số 1", "một", "đồng ý" đều chọn được; kích ho
   assert.ok(confirm.includes('miễn phí'));
   const done = join(await bot.say('u1', 'đồng ý'));
   assert.ok(done.includes('KÍCH HOẠT THÀNH CÔNG'));
-  assert.ok(done.includes('Gõ 1 để bắt đầu cài từng bước'));
+  assert.ok(done.includes('NHỚ CÀI KHÓA AI'));
+  assert.ok(done.includes('LINK CÀI ĐẶT GOLD'));
+  assert.ok(done.includes('MÃ TRUY CẬP WEB'));
+  assert.ok(done.includes('Website cá nhân hóa'));
 });
 
 test('beginner: "không" ở màn xác nhận là quay lại, chưa kích hoạt gì', async () => {
@@ -71,7 +76,7 @@ test('beginner: gõ "không hiểu" giữa chừng được giải thích lại 
 test('beginner: cài Gold từng bước một, vướng thì có lối hỗ trợ', async () => {
   const bot = makeBot();
   await bot.activate('u1', 'be.locket');
-  const step1 = join(await bot.say('u1', '1')); // bắt đầu cài từng bước
+  const step1 = join(await bot.say('u1', '2')); // hướng dẫn cài từng bước
   assert.ok(step1.includes('Bước 1 trong'));
   assert.ok(step1.includes('gõ: tiếp'));
   assert.ok(step1.includes('không làm được'));
@@ -84,26 +89,28 @@ test('beginner: cài Gold từng bước một, vướng thì có lối hỗ tr�
   assert.ok(sent.includes('ĐÃ TIẾP NHẬN YÊU CẦU'));
 });
 
-test('beginner: trang chủ khách cũ tối đa 6 lựa chọn, tính năng nâng cao sau một mục', async () => {
+test('beginner: trang chủ khách cũ chỉ mua Gold, đơn hàng, khóa AI, hỗ trợ', async () => {
   const bot = makeBot();
   await bot.activate('u1', 'be.locket');
   const home = join(await bot.say('u1', 'menu'));
   assert.ok(home.includes('be.locket'));
-  assert.ok(home.includes('1. Cài đặt Gold trên iPhone'));
-  assert.ok(home.includes('2. Chỉnh sửa Locket của tôi'));
-  assert.ok(home.includes('6. Cần người hỗ trợ'));
-  assert.ok(!home.includes('\n7.'));
-  // Từ khóa tắt cho khách quen vẫn chạy.
-  assert.ok(join(await bot.say('u1', 'ghi chú')).includes('GHI CHÚ'));
-  const help = join(await bot.say('u1', 'không hiểu'));
-  assert.ok(help.includes('Đừng lo'));
-  assert.ok(help.includes('GHI CHÚ')); // màn hiện tại được hiện lại
+  assert.ok(home.includes('1. Mua thêm hoặc gia hạn Gold'));
+  assert.ok(home.includes('2. Xem đơn hàng và thông tin của tôi'));
+  assert.ok(home.includes('3. Cài khóa AI'));
+  assert.ok(home.includes('4. Cần người hỗ trợ'));
+  assert.ok(!home.includes('Chỉnh sửa Locket'));
+  // Từ khóa cá nhân hóa không còn vào được trong bot.
+  const notes = join(await bot.say('u1', 'ghi chú'));
+  assert.ok(!notes.includes('Thêm ghi chú'));
+  // Từ khóa dns/mã truy cập xem lại vẫn chạy.
+  assert.ok(join(await bot.say('u1', 'dns')).includes('HỒ SƠ CÀI GOLD'));
 });
 
 test('beginner: đã mua rồi thì được hỏi tên Locket rồi mã riêng, có giải thích', async () => {
   const bot = makeBot({ backendOpts: { accessCodes: { 'be.locket': 'CODE-BE' } } });
   await bot.say('u1', 'menu');
-  const ask = join(await bot.say('u1', 'ba')); // gõ chữ thay số
+  await bot.say('u1', 'ba'); // đơn hàng và thông tin
+  const ask = join(await bot.say('u1', '1')); // đã mua rồi, liên kết
   assert.ok(ask.includes('TÔI ĐÃ MUA RỒI'));
   assert.ok(ask.includes('Ví dụ: hina.locket'));
   const code = join(await bot.say('u1', 'be.locket'));

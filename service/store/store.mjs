@@ -10,7 +10,7 @@ import { dirname } from 'node:path';
 export const COLLECTIONS = [
   'conversations', 'links', 'orders', 'processedEvents', 'notifications',
   'supportRequests', 'audit', 'nonces', 'processedCommands', 'configOverrides', 'meta',
-  'accessCodeAttempts', 'takeovers', 'pausedCustomers',
+  'accessCodeAttempts', 'takeovers', 'pausedCustomers', 'deliveries',
 ];
 
 function emptyState() {

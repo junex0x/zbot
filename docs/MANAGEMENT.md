@@ -1,5 +1,13 @@
 # Quản lý Locket trong bot Zalo (module management)
 
+> **Cập nhật 17/12/2026 — bot chỉ để mua Gold.** Cá nhân hóa (ghi chú,
+> khung, Widget, Reaction, Streak, ngày Gold, đĩa nhạc, ứng dụng đi kèm)
+> làm trên website, không còn trong bot: các nhóm đó nằm dormant trong
+> code, không vào được từ menu/từ khóa/startAt. Bot giữ: dùng thử, mua
+> gói, đơn hàng/thông tin, link DNS + mã truy cập web (gửi sau kích hoạt,
+> xem lại bằng `dns` / `mã truy cập`), khóa AI, hướng dẫn, hỗ trợ.
+> Luồng tin nhắn trước khi rút gọn: `~/workspace/your_files/luong-tin-nhan-bot-hien-tai.md`.
+
 Xây local với mock, 16/12/2026. Không push, không gọi API live/Supabase,
 không đăng nhập Zalo, không gửi tin thật. Nguồn sự thật: `docs/SURVEY.md`
 (bảng ánh xạ §3), contract verified 29 operation (2026-12-03), connector

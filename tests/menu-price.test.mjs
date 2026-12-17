@@ -5,8 +5,8 @@ import { makeBot, join } from './helpers.mjs';
 test('trang chủ khách mới: 4 lựa chọn dễ hiểu, lệnh không dấu hoạt động', async () => {
   const bot = makeBot();
   const menu = join(await bot.say('u1', 'menu'));
-  for (const s of ['1. Dùng thử miễn phí 24 giờ', '2. Mua Locket Gold (xem giá)',
-    '3. Tôi đã mua rồi, muốn cài đặt', '4. Cần người hỗ trợ',
+  for (const s of ['1. Dùng thử miễn phí 24 giờ', '2. Mua Locket Gold',
+    '3. Xem đơn hàng và thông tin của tôi', '4. Cần người hỗ trợ',
     'Ví dụ: muốn dùng thử miễn phí thì gõ 1', 'gõ: trợ giúp']) assert.ok(menu.includes(s), s);
   assert.ok(!menu.includes('5.')); // tối đa 4 lựa chọn cho khách mới
   assert.ok(join(await bot.say('u1', 'quay lai')).includes('Dùng thử miễn phí 24 giờ'));
@@ -81,7 +81,7 @@ test('mua gói trả phí: username đang chọn đi thẳng xác nhận; chưa 
   const bot = makeBot();
   await bot.activate('u1', 'buyer.locket');
   await bot.say('u1', 'menu');
-  await bot.say('u1', '4'); // mua thêm hoặc gia hạn
+  await bot.say('u1', '1'); // mua thêm hoặc gia hạn
   const confirm = join(await bot.say('u1', '1')); // gói 1 năm, username đang chọn
   assert.ok(confirm.includes('KIỂM TRA TRƯỚC KHI ĐẶT HÀNG'));
   assert.ok(confirm.includes('Tên Locket của bạn: buyer.locket'));

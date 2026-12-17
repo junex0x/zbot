@@ -56,9 +56,13 @@ export const MANAGEMENT_GROUPS = [
   { id: 'bonus', label: 'Ứng dụng đi kèm', section: 'Cá nhân hóa' },
   // Tài khoản
   { id: 'account', label: 'Thông tin chi tiết', section: 'Tài khoản' },
-  { id: 'access-code', label: 'Xem lại mã riêng của tôi', section: 'Tài khoản' },
+  { id: 'access-code', label: 'Xem lại mã truy cập web của tôi', section: 'Tài khoản' },
   { id: 'unsupported', label: 'Tính năng khác và hỗ trợ', section: 'Tài khoản' },
 ];
+
+// Purchase-only bot (owner 2026-12-17): personalization groups stay in
+// code dormant but are unreachable from menus, keywords and startAt.
+export const BOT_GROUPS = ['guide', 'dns', 'ai', 'account', 'access-code'];
 
 const UNSUPPORTED_TEXT = [
   'TÍNH NĂNG KHÁC VÀ HỖ TRỢ', '',
@@ -266,12 +270,11 @@ export class ManagementHandler {
       this.#accountsByUsername(userId, [username]),
     ]);
     const actions = [
-      ['in-bot', 'Chỉnh sửa Locket của tôi'],
       ['dns', 'Hồ sơ cài Gold (link để cài vào iPhone)'],
       ['ai', 'Cài khóa AI (để dùng tính năng AI)'],
       ['guide', 'Cài đặt Gold trên iPhone (từng bước)'],
-      ['access-code', 'Xem lại mã riêng của tôi'],
-      ['website', 'Chỉnh sửa trên website'],
+      ['access-code', 'Xem lại mã truy cập web của tôi'],
+      ['website', 'Cá nhân hóa Locket trên website'],
     ];
     if (usernames.length > 1) actions.push(['switch', 'Đổi username']);
     if (this.onActivateAnother) actions.push(['activate-another', 'Mua/kích hoạt Gold cho username khác']);
@@ -290,6 +293,20 @@ export class ManagementHandler {
     this.#set(userId, 'mgmt_choice',
       { username, actions: actions.map(([id]) => id) }, lines.join('\n'));
     return prefixFrame ? [prefixFrame, lines.join('\n')] : [lines.join('\n')];
+  }
+
+  #websiteScreen(userId, username) {
+    return this.#set(userId, 'mgmt_website', { username }, [
+      'CÁ NHÂN HÓA TRÊN WEBSITE', '',
+      `Tên Locket của bạn: ${username}`, '',
+      'Bạn lên website này để cá nhân hóa Locket (ghi chú, khung ảnh,',
+      'Widget, biểu cảm...):',
+      this.#siteUrl(), '',
+      'Đăng nhập bằng tên Locket và mã truy cập web của bạn, sau đó chọn',
+      'mục muốn chỉnh và lưu thay đổi.',
+      'Xem lại mã truy cập web, bạn gõ: mã truy cập', '',
+      '0. Quay lại',
+    ].join('\n'));
   }
 
   /** Fresh confirmation before the access code is fetched/shown once. */
@@ -352,11 +369,11 @@ export class ManagementHandler {
   }
 
   #menu(userId, username, prefix) {
-    const groups = MANAGEMENT_GROUPS.filter((g) => this.#groupEnabled(g.id));
+    const groups = MANAGEMENT_GROUPS.filter((g) => BOT_GROUPS.includes(g.id) && this.#groupEnabled(g.id));
     const lines = [];
     if (prefix) lines.push(prefix, '');
-    lines.push('CHỈNH SỬA LOCKET CỦA TÔI', '', `Tên Locket của bạn: ${username}`, '',
-      'Bạn muốn chỉnh mục nào? Chỉ cần gõ số rồi gửi. Ví dụ: gõ 1');
+    lines.push('LOCKET CỦA BẠN', '', `Tên Locket của bạn: ${username}`, '',
+      'Bạn muốn làm gì? Chỉ cần gõ số rồi gửi. Ví dụ: gõ 1');
     let section = null;
     groups.forEach((g, i) => {
       if (g.section !== section) { section = g.section; lines.push('', section.toUpperCase()); }
@@ -375,7 +392,7 @@ export class ManagementHandler {
     if (!s) return null;
     if (this.now() > s.expiresAt) {
       this.#clear(userId);
-      return ['Phiên thao tác đã hết hạn. Gõ menu để mở lại, hoặc gõ tên mục như ghi chú, khung, dns. Đơn đã tạo và dữ liệu đã lưu vẫn được giữ nguyên.'];
+      return ['Phiên thao tác đã hết hạn. Gõ menu để mở lại, hoặc gõ tên mục như dns, ai, mã truy cập. Đơn đã tạo và dữ liệu đã lưu vẫn được giữ nguyên.'];
     }
     let n = norm(text);
     if (isHelp(n)) return this.#help(s);
@@ -434,19 +451,8 @@ export class ManagementHandler {
         if (n === '0') { this.#clear(userId); return null; }
         const action = (s.data.actions ?? [])[Number(n) - 1];
         switch (action) {
-          case 'website':
-            return this.#set(userId, 'mgmt_website', { username }, [
-              'CÁ NHÂN HÓA TRÊN WEBSITE', '',
-              `Tên Locket của bạn: ${username}`, '',
-              'Mở trang quản lý:',
-              this.#siteUrl(), '',
-              'Đăng nhập bằng username và mã truy cập của bạn, sau đó chọn mục muốn chỉnh và lưu thay đổi.', '',
-              '0. Quay lại',
-            ].join('\n'));
-          case 'in-bot': {
-            const g = await this.#guard(userId, username);
-            return g.error ? this.#choice(userId, username, g.error) : this.#menu(userId, username);
-          }
+          case 'website': return this.#websiteScreen(userId, username);
+          case 'in-bot': return this.#websiteScreen(userId, username);
           case 'guide': return this.#guideDevice(userId, username);
           case 'dns': return this.#openGroup(userId, username, 'dns');
           case 'ai': return this.#openGroup(userId, username, 'ai');
@@ -600,6 +606,7 @@ export class ManagementHandler {
   }
 
   async #openGroup(userId, username, group) {
+    if (!BOT_GROUPS.includes(group)) return this.#websiteScreen(userId, username);
     this.onUseGroup?.(userId, group);
     if (!this.#groupEnabled(group)) {
       return this.#menu(userId, username, 'Chức năng này đang tạm dừng. Bạn có thể dùng website nếu mục tương ứng còn hoạt động, hoặc liên hệ hỗ trợ.');
@@ -629,8 +636,6 @@ export class ManagementHandler {
   // ---------- account ----------
   async #account(userId, username, expiredNote = '') {
     const a = await this.backend.getAccount({ zaloUserId: userId, username });
-    const rights = MANAGEMENT_GROUPS.filter((g) => this.#groupEnabled(g.id) && g.id !== 'unsupported')
-      .map((g) => g.label).join(', ');
     const lines = [
       'THÔNG TIN LOCKET', '',
       `Tên Locket của bạn: ${a.username}`,
@@ -642,9 +647,8 @@ export class ManagementHandler {
     const left = this.#daysLeftText(a.expiresAt);
     lines.push(`Thời gian Gold còn lại: ${left ?? 'Chưa có thông tin'}`);
     if (a.accessExpiresAt) lines.push(`Hạn quản lý web/bot: ${formatTimeVN(a.accessExpiresAt)}`);
-    lines.push(`Ghi chú đang dùng: ${a.notesCount ?? 'Chưa có thông tin'}/${NOTE_MAX_COUNT}`,
-      `Khung ảnh Photobooth: ${a.framesCount ?? 'Chưa có thông tin'}`,
-      `Quyền quản lý hiện tại: ${rights}`);
+    lines.push('Cá nhân hóa Locket (ghi chú, khung ảnh, Widget...) bạn làm trên website:',
+      this.#siteUrl());
     if (a.eligibleBuy !== null && a.eligibleBuy !== undefined) {
       lines.push(`Có thể mua/gia hạn: ${a.eligibleBuy ? 'Có' : 'Không/Chưa rõ'}`);
     }
@@ -658,7 +662,7 @@ export class ManagementHandler {
     const actions = [
       ['dns', 'Hồ sơ cài Gold (link để cài vào iPhone)'],
       ['ai', 'Cài khóa AI'],
-      ['access-code', 'Xem lại mã riêng của tôi'],
+      ['access-code', 'Xem lại mã truy cập web của tôi'],
       ['guide', 'Hướng dẫn cài Gold'],
     ];
     if (usernames.length > 1) actions.push(['switch', 'Đổi username']);

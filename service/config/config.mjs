@@ -46,10 +46,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Per-group in-bot personalization/management switches (shared with the
   // management module; only an explicit false disables a group). Admin
   // config_sync may use the alias photobooth -> frames (mapped in poller).
+  // Purchase-only bot (owner 2026-12-17): personalization is website-only.
   personalizationGroups: {
-    account: true, notes: true, frames: true, widget: true, reaction: true,
-    streak: true, goldDate: true, ai: true, dns: true, music: true,
-    bonus: true, guide: true, unsupported: true,
+    account: true, notes: false, frames: false, widget: false, reaction: false,
+    streak: false, goldDate: false, ai: true, dns: true, music: false,
+    bonus: false, guide: true, unsupported: false,
   },
   personalizationGroupLabels: {
     account: 'Thông tin chi tiết', notes: 'Ghi chú', frames: 'Khung ảnh Photobooth',

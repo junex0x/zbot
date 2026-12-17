@@ -71,7 +71,9 @@ test('SePay/admin xác nhận xong: bot báo kích hoạt + hướng dẫn cài'
   assert.ok(text.includes('Gói: Locket Gold'));
   assert.ok(!text.includes('1 năm')); // purchased package not shown as current
   assert.ok(text.includes('Admin sẽ hoàn tất nâng cấp đúng gói bạn đã mua'));
-  assert.ok(text.includes('CÀI GOLD VÀO IPHONE'));
+  assert.ok(text.includes('LINK CÀI ĐẶT GOLD'));
+  assert.ok(text.includes('MÃ TRUY CẬP WEB'));
+  assert.ok(text.includes('NHỚ CÀI KHÓA AI'));
   assert.equal(bot.engine.linksFor('u1').length, 1);
 });
 
