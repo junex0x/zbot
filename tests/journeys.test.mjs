@@ -30,17 +30,17 @@ test('journey: khách mới dùng thử trong 4 tin, xong có lối tắt cài �
   const bot = makeBot();
   const j = journey(bot, 'u1');
   const home = await j.say('menu');
-  assert.ok(home.includes('Dùng thử Gold 24 giờ'));
-  assert.ok((await j.say('1')).includes('NHẬP USERNAME'));
+  assert.ok(home.includes('1. Dùng thử miễn phí 24 giờ'));
+  assert.ok((await j.say('1')).includes('BẠN GỬI TÊN LOCKET'));
   assert.ok((await j.say('new.locket')).includes('KIỂM TRA TRƯỚC KHI KÍCH HOẠT'));
   const done = await j.say('1');
   assert.ok(done.includes('KÍCH HOẠT THÀNH CÔNG'));
-  assert.ok(done.includes('Hướng dẫn cài Gold') && done.includes('Cài khóa AI'));
+  assert.ok(done.includes('cài từng bước') && done.includes('Cài khóa AI'));
   assert.equal(j.inputs, 4);
   // Returning home shows the username as selected.
   const back = await j.say('menu');
   assert.ok(back.includes('new.locket (đang chọn)'));
-  assert.ok(back.includes('3. Quản lý new.locket'));
+  assert.ok(back.includes('2. Chỉnh sửa Locket của tôi'));
 });
 
 test('journey: khách cũ gõ tắt ghi chú + khung, không qua menu nhóm', async () => {
@@ -87,9 +87,9 @@ test('journey: liên kết username thứ hai rồi đổi qua lại', async () 
   await bot.activate('u1', 'first.name');
   const j = journey(bot, 'u1');
   await j.say('menu');
-  const choice = await j.say('3');
+  const choice = await j.say('2'); // chỉnh sửa Locket
   assert.ok(choice.includes('Liên kết thêm Locket'));
-  assert.ok((await j.say('8')).includes('LIÊN KẾT LOCKET ĐÃ CÓ'));
+  assert.ok((await j.say('8')).includes('TÔI ĐÃ MUA RỒI'));
   assert.ok((await j.say('second.name')).includes('XÁC MINH QUYỀN QUẢN LÝ'));
   const linked = await j.say('CODE-SECOND');
   assert.ok(linked.includes('Đã liên kết username second.name'));
@@ -116,13 +116,13 @@ test('journey: nhập sai, quay lại, hủy không bao giờ vào ngõ cụt', 
   const j = journey(bot, 'u1');
   await j.say('menu');
   const invalid = await j.say('xyz');
-  assert.ok(invalid.includes('Lựa chọn chưa hợp lệ'));
-  assert.ok(invalid.includes('1. Dùng thử Gold 24 giờ')); // choices re-shown
+  assert.ok(invalid.includes('mình chưa hiểu ý bạn'));
+  assert.ok(invalid.includes('1. Cài đặt Gold trên iPhone')); // choices re-shown
   assert.ok((await j.say('ghi chú')).includes('GHI CHÚ'));
   const invalid2 = await j.say('99');
-  assert.ok(invalid2.includes('Chưa đúng lựa chọn'));
+  assert.ok(invalid2.includes('mình chưa hiểu ý bạn'));
   assert.ok(invalid2.includes('GHI CHÚ')); // current screen re-shown
-  assert.ok((await j.say('quay lại')).includes('QUẢN LÝ LOCKET')); // back one level
+  assert.ok((await j.say('quay lại')).includes('CHỈNH SỬA LOCKET CỦA TÔI')); // back one level
   assert.ok((await j.say('quay lại')).includes('LOCKET CỦA BẠN'));
   const cancelled = await j.say('hủy');
   assert.ok(cancelled.includes('Đã dừng thao tác'));
@@ -133,16 +133,15 @@ test('journey: thao tác nhanh trang chủ 7-10 và mục vừa dùng', async ()
   const bot = makeBot();
   await bot.activate('u1', 'quick.locket');
   const home = join(await bot.say('u1', 'menu'));
-  assert.ok(home.includes('Thao tác nhanh cho quick.locket'));
-  assert.ok(home.includes('7. Cài Gold (DNS)') && home.includes('10. Khung ảnh'));
-  assert.ok(join(await bot.say('u1', '7')).includes('HỒ SƠ CÀI GOLD (DNS)'));
+  assert.ok(home.includes('quick.locket'));
+  assert.ok(!home.includes('7.')); // home shows at most 6 plain choices
+  assert.ok(join(await bot.say('u1', '7')).includes('HỒ SƠ CÀI GOLD'));
   await bot.say('u1', 'menu');
-  assert.ok(join(await bot.say('u1', '8')).includes('AI — TRẠNG THÁI'));
+  assert.ok(join(await bot.say('u1', '8')).includes('AI — KHÓA AI'));
   await bot.say('u1', 'menu');
   assert.ok(join(await bot.say('u1', '9')).includes('GHI CHÚ'));
   const home2 = join(await bot.say('u1', 'menu'));
-  assert.ok(home2.includes('mục vừa dùng'));
-  assert.ok(home2.includes('ghi chú'));
+  assert.ok(home2.includes('Chỉnh sửa Locket của tôi'));
 });
 
 test('journey: từ khóa biến thể, dấu câu, số có dấu chấm', async () => {
@@ -153,7 +152,7 @@ test('journey: từ khóa biến thể, dấu câu, số có dấu chấm', asyn
   assert.ok(join(await bot.say('u1', 'photobooth')).includes('KHUNG ẢNH'));
   assert.ok(join(await bot.say('u1', 'hạn dùng')).includes('THÔNG TIN LOCKET'));
   await bot.say('u1', 'menu');
-  assert.ok(join(await bot.say('u1', '2.')).includes('BẢNG GIÁ'));
+  assert.ok(join(await bot.say('u1', '4.')).includes('BẢNG GIÁ'));
   assert.ok(join(await bot.say('u1', '0)')).includes('LOCKET STUDIO'));
 });
 
@@ -163,9 +162,9 @@ test('journey: mọi tính năng tới được từ trang chủ trong tối đa
   const cases = [
     ['widget', 'WIDGET'], ['reaction', 'REACTION'], ['streak', 'STREAK'],
     ['ngày gold', 'NGÀY THAM GIA GOLD'], ['dns', 'HỒ SƠ CÀI GOLD'],
-    ['ai', 'AI — TRẠNG THÁI'], ['đĩa nhạc', 'ĐĨA NHẠC'],
+    ['ai', 'AI — KHÓA AI'], ['đĩa nhạc', 'ĐĨA NHẠC'],
     ['ứng dụng', 'ỨNG DỤNG ĐI KÈM'], ['thông tin', 'THÔNG TIN LOCKET'],
-    ['mã truy cập', 'XEM LẠI MÃ TRUY CẬP'], ['hướng dẫn', 'HƯỚNG DẪN CÀI GOLD'],
+    ['mã truy cập', 'XEM LẠI MÃ TRUY CẬP'], ['hướng dẫn', 'CÀI GOLD TỪNG BƯỚC'],
     ['đơn hàng', 'ĐƠN'], ['ghi chú', 'GHI CHÚ'], ['khung', 'KHUNG ẢNH'],
   ];
   for (const [kw, expect] of cases) {

@@ -3,22 +3,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeBot, join } from './helpers.mjs';
 
-test('menu 3 -> management; sự kiện vào mgmt trước; menu rơi về core', async () => {
+test('trang chủ mục 2 -> management; sự kiện vào mgmt trước; menu rơi về core', async () => {
   const bot = makeBot();
   await bot.activate('u1', 'wiring.locket');
   await bot.say('u1', '0');
-  const choice = join(await bot.say('u1', 'menu')) && join(await bot.say('u1', '3'));
-  assert.ok(choice.includes('Cá nhân hóa trong bot'));
+  const choice = join(await bot.say('u1', 'menu')) && join(await bot.say('u1', '2'));
+  assert.ok(choice.includes('Chỉnh sửa Locket của tôi'));
   const groups = join(await bot.say('u1', '1'));
-  for (const label of ['Thông tin chi tiết', 'Khung ảnh Photobooth', 'AI', 'DNS', 'Đĩa nhạc']) {
+  for (const label of ['Thông tin chi tiết', 'Khung ảnh Photobooth', 'AI', 'Hồ sơ cài Gold', 'Đĩa nhạc']) {
     assert.ok(groups.includes(label), label);
   }
   const account = join(await bot.say('u1', '12'));
   assert.ok(account.includes('wiring.locket'));
-  assert.ok(join(await bot.say('u1', 'menu')).includes('1. Dùng thử Gold 24 giờ'));
-  // Chưa liên kết: menu 3 vẫn là luồng liên kết bằng mã truy cập của core
+  assert.ok(join(await bot.say('u1', 'menu')).includes('2. Chỉnh sửa Locket của tôi'));
+  // Chưa liên kết: mục 3 là luồng liên kết bằng mã riêng của core
   await bot.say('u2', 'menu');
-  assert.ok(join(await bot.say('u2', '3')).includes('chưa liên kết'));
+  assert.ok(join(await bot.say('u2', '3')).includes('TÔI ĐÃ MUA RỒI'));
 });
 
 test('pause_customer: bot im với khách đó, resume_customer chạy lại; lưu bền trong store', async () => {
@@ -30,17 +30,17 @@ test('pause_customer: bot im với khách đó, resume_customer chạy lại; l�
   assert.deepEqual(await bot.say('u1', 'menu'), []);
   assert.deepEqual(await bot.say('u1', '3'), []);
   // Khách khác không ảnh hưởng
-  assert.ok(join(await bot.say('u2', 'menu')).includes('Dùng thử Gold 24 giờ'));
+  assert.ok(join(await bot.say('u2', 'menu')).includes('Dùng thử miễn phí 24 giờ'));
   bot.poller.queueClient.enqueueCommand('resume_customer', { zaloUserId: 'u1', by: 'admin' });
   await bot.poller.pollOnce();
   assert.equal(bot.store.get('pausedCustomers', 'u1').paused, false);
-  assert.ok(join(await bot.say('u1', 'menu')).includes('Dùng thử Gold 24 giờ'));
+  assert.ok(join(await bot.say('u1', 'menu')).includes('Chỉnh sửa Locket của tôi'));
 });
 
 test('logout: adapter đăng xuất, trạng thái needs-relogin, phiên quản lý bị xóa', async () => {
   const bot = makeBot();
   await bot.activate('u1', 'logout.locket');
-  await bot.say('u1', 'menu'); await bot.say('u1', '3'); // mở phiên quản lý
+  await bot.say('u1', 'menu'); await bot.say('u1', '2'); // mở phiên quản lý
   assert.equal(bot.management.sessions.size, 1);
   bot.poller.queueClient.enqueueCommand('logout', {});
   await bot.poller.pollOnce();
@@ -108,7 +108,7 @@ test('đính kèm qua core: khung Photobooth tải bằng downloader được n�
     downloader: async ({ url, maxBytes }) => { downloads.push({ url, maxBytes }); return png; },
   });
   await bot.activate('u1', 'frame.locket');
-  await bot.say('u1', 'menu'); await bot.say('u1', '3'); await bot.say('u1', '1');
+  await bot.say('u1', 'menu'); await bot.say('u1', '2'); await bot.say('u1', '1');
   const frames = join(await bot.say('u1', '5')); // Khung ảnh Photobooth
   assert.ok(frames.includes('Thêm khung mới'));
   await bot.say('u1', '1'); // thêm khung
@@ -140,7 +140,7 @@ test('báo cáo hội thoại lên hàng đợi admin: throttle theo bước, kh
   assert.ok(!('text' in events[0].payload));
   await send('menu'); // cùng bước/username/tên: throttle, không báo lại
   assert.equal(queue.events.filter((e) => e.type === 'conversation').length, 1);
-  await send('2'); // sang bước bảng giá
+  await send('4'); // sang bước bảng giá
   events = queue.events.filter((e) => e.type === 'conversation');
   assert.equal(events.length, 2);
   assert.equal(events[1].payload.step, 'price');

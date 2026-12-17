@@ -2,17 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeBot, join } from './helpers.mjs';
 
-test('menu chính đủ 6 mục, lệnh không dấu hoạt động', async () => {
+test('trang chủ khách mới: 4 lựa chọn dễ hiểu, lệnh không dấu hoạt động', async () => {
   const bot = makeBot();
   const menu = join(await bot.say('u1', 'menu'));
-  for (const s of ['1. Dùng thử Gold 24 giờ', '2. Bảng giá và mua Gold', '3. Locket của tôi',
-    '4. Đơn hàng của tôi', '5. Hướng dẫn cài Gold', '6. Liên hệ hỗ trợ']) assert.ok(menu.includes(s), s);
-  assert.ok(join(await bot.say('u1', 'quay lai')).includes('Dùng thử Gold 24 giờ'));
+  for (const s of ['1. Dùng thử miễn phí 24 giờ', '2. Mua Locket Gold (xem giá)',
+    '3. Tôi đã mua rồi, muốn cài đặt', '4. Cần người hỗ trợ',
+    'Ví dụ: muốn dùng thử miễn phí thì gõ 1', 'gõ: trợ giúp']) assert.ok(menu.includes(s), s);
+  assert.ok(!menu.includes('5.')); // tối đa 4 lựa chọn cho khách mới
+  assert.ok(join(await bot.say('u1', 'quay lai')).includes('Dùng thử miễn phí 24 giờ'));
   assert.ok(join(await bot.say('u1', 'huy')).includes('Đã dừng thao tác'));
   assert.ok(join(await bot.say('u1', 'ho tro')).includes('Bạn cần hỗ trợ vấn đề gì?'));
-  assert.ok(join(await bot.say('u1', 'menu')).includes('Dùng thử Gold 24 giờ'));
+  assert.ok(join(await bot.say('u1', 'menu')).includes('Dùng thử miễn phí 24 giờ'));
   const invalid = join(await bot.say('u1', 'xyz'));
-  assert.ok(invalid.includes('Lựa chọn chưa hợp lệ'));
+  assert.ok(invalid.includes('mình chưa hiểu ý bạn'));
 });
 
 test('bảng giá từ config; gói trả phí không tạo đơn, chỉ gửi liên hệ + mẫu tin', async () => {
@@ -76,9 +78,9 @@ test('mua gói trả phí: chọn username đã liên kết / nhập khác / ch�
   const bot = makeBot();
   await bot.activate('u1', 'buyer.locket');
   await bot.say('u1', 'menu');
-  await bot.say('u1', '2'); // bảng giá
+  await bot.say('u1', '4'); // mua thêm hoặc gia hạn
   const linked = join(await bot.say('u1', '1')); // gói 1 năm -> liên hệ ngay với username đang chọn
-  assert.ok(linked.includes('Username: buyer.locket'));
+  assert.ok(linked.includes('Tên Locket của bạn: buyer.locket'));
   assert.ok(linked.includes('Chào admin, mình muốn mua Locket Gold 1 năm cho username buyer.locket.'));
   const pick = join(await bot.say('u1', '1')); // mua cho username khác
   assert.ok(pick.includes('MUA GOLD — CHỌN USERNAME'));
@@ -86,12 +88,12 @@ test('mua gói trả phí: chọn username đã liên kết / nhập khác / ch�
   const input = join(await bot.say('u1', '2')); // nhập username khác
   assert.ok(input.includes('MUA GOLD — NHẬP USERNAME'));
   const bad = join(await bot.say('u1', 'Tên Không Hợp Lệ!'));
-  assert.ok(bad.includes('Username chưa hợp lệ'));
+  assert.ok(bad.includes('mình chưa đọc được'));
   const typed = join(await bot.say('u1', 'other.name'));
   assert.ok(typed.includes('Chào admin, mình muốn mua Locket Gold 1 năm cho username other.name.'));
   await bot.say('u1', '1'); // mua cho username khác
   const undecided = join(await bot.say('u1', '3')); // chưa quyết định
-  assert.ok(undecided.includes('Username: Chưa quyết định'));
+  assert.ok(undecided.includes('Tên Locket của bạn: Chưa quyết định'));
   assert.ok(undecided.includes('Chào admin, mình muốn mua Locket Gold 1 năm.'));
   assert.ok(!undecided.includes('Gold 1 năm cho username'));
   assert.equal(bot.store.all('orders').length, 1); // chỉ đơn dùng thử, mua không tạo đơn

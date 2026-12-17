@@ -60,11 +60,11 @@ test('entry: choose username, website/in-bot/guide choice, username always shown
   let r = join(await handler.start(U));
   assert.match(r, /CHỌN LOCKET MUỐN QUẢN LÝ/); assert.match(r, /hina\.test/); assert.match(r, /other\.name/);
   r = join(await say('1'));
-  assert.match(r, /Username: hina\.test/);
-  assert.match(r, /trên website/); assert.match(r, /trong bot/); assert.match(r, /Hướng dẫn cài Gold/);
+  assert.match(r, /Tên Locket của bạn: hina\.test/);
+  assert.match(r, /trên website/); assert.match(r, /Chỉnh sửa Locket của tôi/); assert.match(r, /Cài đặt Gold trên iPhone/);
   r = join(await say('6')); // website
   assert.match(r, /https:\/\/hinalkg12\.vercel\.app/);
-  assert.match(r, /CÁ NHÂN HÓA TRÊN WEBSITE/);
+  assert.match(r, /CHỈNH SỬA TRÊN WEBSITE|CÁ NHÂN HÓA TRÊN WEBSITE/);
   assert.equal(await say('menu'), null); // handed back to core
 });
 
@@ -77,7 +77,7 @@ test('account info: plan, Gold expiry in VN time, counts, rights', async () => {
   const { say, toMenu } = setup({ backendOpts: { notes: { [NAME]: [{ id: 'n1', text: 'hi' }] } } });
   await toMenu();
   const r = join(await say('12'));
-  assert.match(r, /Username: hina\.test/);
+  assert.match(r, /Tên Locket của bạn: hina\.test/);
   assert.match(r, /Gói: trial/);
   assert.match(r, /Hết hạn Gold: 08:00 17\/12\/2026 \(giờ Việt Nam\)/);
   assert.match(r, /Ghi chú đang dùng: 1\/20/);
@@ -414,9 +414,11 @@ test('guide: iOS only, iPhone steps verbatim, no Android option', async () => {
   await handler.start(U);
   let r = join(await say('4'));
   assert.doesNotMatch(r, /2\. Android/);
+  assert.match(r, /Bước 1 trong 5 bước/);
   assert.match(r, /Bước 1: Mở link cài đặt được cấp cho tài khoản của bạn bằng Safari/);
+  r = join(await say('xem hết'));
   assert.match(r, /Bước 5: Đóng hẳn Locket rồi mở lại/);
-  r = join(await say('1')); // troubleshooting
+  r = join(await say('2')); // troubleshooting
   assert.match(r, /Xử lý sự cố/);
   assert.match(r, /VPN\/DNS\/chứng nhận/);
 });
@@ -661,7 +663,7 @@ test('overview: multi-username plan/expiry/days-left, activate/link options, swi
   assert.deepEqual(calls, ['activate', 'link']);
   await handler.start(U);
   r = join(await say('2')); // choose other.name: plan line + switch option
-  assert.match(r, /Username: other\.name\nGói: 1 năm/);
+  assert.match(r, /Tên Locket của bạn: other\.name\nGói: 1 năm/);
   assert.match(r, /còn khoảng 12 ngày/);
   assert.match(r, /7\. Đổi username/);
   assert.match(r, /8\. Mua\/kích hoạt Gold cho username khác/);
@@ -681,7 +683,7 @@ test('overview: one account failing degrades per-account, screen still works', a
   assert.match(r, /1\. hina\.test\n {3}Gói: trial/);
   assert.match(r, /2\. other\.name\n {3}Chưa tải được thông tin gói lúc này\./);
   assert.match(r, /0\. Quay lại/);
-  assert.match(join(await say('1')), /Username: hina\.test/);
+  assert.match(join(await say('1')), /Tên Locket của bạn: hina\.test/);
 });
 
 test('choice quick actions: plan line, DNS, AI direct, access code once after confirm', async () => {
@@ -692,17 +694,17 @@ test('choice quick actions: plan line, DNS, AI direct, access code once after co
     backendOpts: { accessCodes: { [NAME]: 'CODE-ONCE-1' } },
   });
   let r = join(await handler.start(U)); // single username choice screen
-  assert.match(r, /Username: hina\.test\nGói: trial\nHết hạn Gold: .*\(còn khoảng 1 ngày\)/);
-  assert.match(r, /2\. Cài Gold \(DNS\)/);
+  assert.match(r, /Tên Locket của bạn: hina\.test\nGói: trial\nHết hạn Gold: .*\(còn khoảng 1 ngày\)/);
+  assert.match(r, /2\. Hồ sơ cài Gold/);
   assert.match(r, /3\. Cài khóa AI/);
-  assert.match(r, /5\. Xem lại mã truy cập/);
+  assert.match(r, /5\. Xem lại mã riêng/);
   assert.doesNotMatch(r, /Đổi username/); // only one username linked
   r = join(await say('2')); // DNS install screen (link + guide options)
-  assert.match(r, /HỒ SƠ CÀI GOLD \(DNS\)/);
+  assert.match(r, /HỒ SƠ CÀI GOLD/);
   assert.match(r, /3\. Hướng dẫn cài Gold/);
   await say('0'); await say('0'); // group menu -> choice
   r = join(await say('3')); // AI group directly
-  assert.match(r, /AI — TRẠNG THÁI VÀ CÀI ĐẶT/);
+  assert.match(r, /AI — KHÓA AI CỦA BẠN/);
   await say('0'); await say('0'); // group menu -> choice
   r = join(await say('5')); // access code: fresh confirmation first
   assert.match(r, /XEM LẠI MÃ TRUY CẬP/);
@@ -754,8 +756,8 @@ test('access code unavailable: honest text + support path, ownership enforced', 
 test('startAt deep links: ai group and access-code confirmation', async () => {
   const { handler, say } = setup({ backendOpts: { accessCodes: { [NAME]: 'CODE-DEEP-1' } } });
   let r = join(await handler.startAt(U, NAME, 'ai'));
-  assert.match(r, /AI — TRẠNG THÁI VÀ CÀI ĐẶT/);
-  assert.match(r, /Username: hina\.test/);
+  assert.match(r, /AI — KHÓA AI CỦA BẠN/);
+  assert.match(r, /Tên Locket của bạn: hina\.test/);
   r = join(await handler.startAt(U, NAME, 'access-code'));
   assert.match(r, /XEM LẠI MÃ TRUY CẬP/);
   assert.ok(!r.includes('CODE-DEEP-1'));
@@ -781,14 +783,14 @@ test('account info: days-left line then quick-action menu, consistent back', asy
   assert.match(r, /THÔNG TIN LOCKET/);
   assert.match(r, /Thời gian Gold còn lại: còn khoảng 1 ngày/);
   assert.match(r, /BẠN MUỐN LÀM GÌ TIẾP THEO\?/);
-  assert.match(r, /1\. Cài Gold \(DNS\)/);
+  assert.match(r, /1\. Hồ sơ cài Gold/);
   assert.match(r, /2\. Cài khóa AI/);
-  assert.match(r, /3\. Xem lại mã truy cập/);
+  assert.match(r, /3\. Xem lại mã riêng/);
   assert.match(r, /4\. Hướng dẫn cài Gold/);
   assert.match(r, /5\. Đổi username/);
   assert.match(r, /0\. Quay lại/);
   r = join(await say('2')); // AI directly from account info
-  assert.match(r, /AI — TRẠNG THÁI VÀ CÀI ĐẶT/);
+  assert.match(r, /AI — KHÓA AI CỦA BẠN/);
   await say('0'); // group menu
   r = join(await say('12')); // account again
   await say('3'); // access code confirm (returns to account quick menu)
@@ -797,7 +799,7 @@ test('account info: days-left line then quick-action menu, consistent back', asy
   assert.match(frames[1], /BẠN MUỐN LÀM GÌ TIẾP THEO\?/);
   assert.ok(!frames[1].includes('CODE-ACC-1'));
   r = join(await say('0')); // back = group menu, like other feature screens
-  assert.match(r, /QUẢN LÝ LOCKET/);
+  assert.match(r, /CHỈNH SỬA LOCKET CỦA TÔI/);
   await say('12'); // account
   r = join(await say('5')); // switch username -> overview
   assert.match(r, /CHỌN LOCKET MUỐN QUẢN LÝ/);

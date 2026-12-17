@@ -67,3 +67,38 @@ export function newId(prefix = 'id') {
   counter += 1;
   return `${prefix}_${Date.now().toString(36)}_${counter.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
+
+/** Words a confused beginner may type instead of a digit (normalized text). */
+const NUMBER_WORDS = {
+  khong: '0', mot: '1', hai: '2', ba: '3', bon: '4', nam: '5',
+  sau: '6', bay: '7', tam: '8', chin: '9', muoi: '10',
+};
+const YES_WORDS = new Set([
+  'dong y', 'ok', 'oke', 'okay', 'u', 'uh', 'um', 'dung', 'dung roi',
+  'xac nhan', 'tiep', 'tiep tuc', 'xong', 'duoc', 'co', 'vang', 'da',
+]);
+const NO_WORDS = new Set(['khong', 'thoi', 'dung lam', 'chua']);
+
+/**
+ * Forgiving choice parsing: "1", "số 1", "một", "đồng ý", "ok", "ừ" all
+ * mean pick 1; "không" means back/no (0). Returns a digit string or the
+ * input unchanged. Only apply on choice screens, never on free-text,
+ * username, code, or file input steps.
+ */
+export function canonicalChoice(norm) {
+  const s = String(norm ?? '').trim();
+  const soMatch = /^so\s+(\d{1,2})$/.exec(s);
+  if (soMatch) return soMatch[1];
+  if (NUMBER_WORDS[s]) return NUMBER_WORDS[s];
+  if (YES_WORDS.has(s)) return '1';
+  if (NO_WORDS.has(s)) return '0';
+  return s;
+}
+
+/** "I don't understand" words, usable on any screen. */
+export const HELP_WORDS = new Set([
+  'tro giup', 'khong hieu', 'giup', 'giup minh', 'giup em', 'huong dan minh',
+  'minh khong hieu', 'em khong hieu', 'kho hieu', 'khong biet', 'lam sao',
+  'lam the nao',
+]);
+export function isHelp(norm) { return HELP_WORDS.has(String(norm ?? '').trim()); }

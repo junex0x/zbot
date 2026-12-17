@@ -14,11 +14,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   adminSiteUrl: '', // optional, only used inside owner notifications
   // Defaults preserve the bot's current menu wording; admin config_sync
   // overrides take effect in the menu (see ConversationEngine.menuText).
-  greeting: 'Chào bạn! Bạn muốn làm gì hôm nay?',
-  menuIntro: 'Gửi số để chọn. Gõ menu để mở lại danh sách này.',
+  greeting: 'Chào bạn! Mình giúp bạn dùng Locket Gold.',
+  menuIntro: 'Bạn muốn làm gì? Chỉ cần gõ số rồi gửi. Ví dụ: gõ 1',
   menuLabels: {
-    trial: 'Dùng thử Gold 24 giờ', paid: 'Bảng giá và mua Gold',
-    guide: 'Hướng dẫn cài Gold', support: 'Liên hệ hỗ trợ',
+    trial: 'Dùng thử miễn phí 24 giờ', paid: 'Mua Locket Gold (xem giá)',
+    guide: 'Cài đặt Gold trên iPhone', support: 'Cần người hỗ trợ',
   },
   faqText: '',
   postActivationMessage: '',

@@ -21,7 +21,7 @@ export function makeBot({ config = {}, backendOpts = {}, store, adapter, queueCl
   };
   bot.activate = async (user, username) => {
     await bot.say(user, 'menu');
-    await bot.say(user, '1');
+    await bot.say(user, 'dùng thử'); // keyword works on both homes
     const linked = bot.engine.linksFor(user);
     if (linked.length) {
       const idx = linked.findIndex((l) => l.username === username);

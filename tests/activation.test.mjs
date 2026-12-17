@@ -12,13 +12,13 @@ test('kích hoạt 24 giờ: xác nhận rõ ràng, thành công kèm hạn th�
   const intro = join(await bot.say('u1', '1'));
   assert.ok(intro.includes('không cần chuyển khoản') && intro.includes('DÙNG THỬ GOLD 24 GIỜ'));
   const confirm = join(await bot.say('u1', 'alice.locket'));
-  assert.ok(confirm.includes('Username: alice.locket') && confirm.includes('1. Xác nhận kích hoạt'));
+  assert.ok(confirm.includes('Tên Locket của bạn: alice.locket') && confirm.includes('Gõ 1 hoặc gõ đồng ý để kích hoạt'));
   assert.equal(bot.backend.createCalls, 0); // chưa xác nhận thì chưa gọi backend
   const done = join(await bot.say('u1', '1'));
   assert.ok(done.includes('KÍCH HOẠT THÀNH CÔNG'));
   assert.ok(done.includes('alice.locket') && done.includes('Hết hạn:'));
   assert.ok(done.includes('giờ Việt Nam'));
-  for (const s of ['hướng dẫn cài Gold', 'Cá nhân hóa trên website', 'Cá nhân hóa trong bot', 'Liên hệ hỗ trợ']) {
+  for (const s of ['cài từng bước', 'Chỉnh sửa Locket của tôi', 'Cần người hỗ trợ']) {
     assert.ok(done.toLowerCase().includes(s.toLowerCase()), s);
   }
   const orders = bot.store.all('orders');
@@ -90,7 +90,7 @@ test('restart giữ trạng thái đơn (file store), không cấp trùng sau re
   assert.equal(bot2.store.all('orders').length, 1);
   assert.equal(bot2.store.all('orders')[0].status, 'pending_approval');
   await bot2.say('u1', 'menu');
-  const orders = join(await bot2.say('u1', '4'));
+  const orders = join(await bot2.say('u1', 'đơn hàng'));
   assert.ok(orders.includes('gina.locket') && orders.includes('Chờ duyệt'));
 });
 
@@ -131,7 +131,7 @@ test('đơn hết hạn hiển thị đúng; DNS/mã chỉ gửi khi backend cho
   const order = bot.store.all('orders')[0];
   bot.engine.orders.update(order, { status: 'expired' });
   await bot.say('u1', 'menu');
-  const list = join(await bot.say('u1', '4'));
+  const list = join(await bot.say('u1', '5')); // đơn hàng ở trang chủ khách cũ
   assert.ok(list.includes('Đã hết hạn'));
 });
 
@@ -139,10 +139,10 @@ test('sau kích hoạt: cài khóa AI và xem lại mã truy cập qua managemen
   const bot = makeBot();
   const done = join(await bot.activate('u1', 'post.locket'));
   assert.ok(done.includes('2. Cài khóa AI'));
-  assert.ok(done.includes('3. Xem lại mã truy cập'));
+  assert.ok(done.includes('3. Xem lại mã riêng'));
   const ai = join(await bot.say('u1', '2')); // deep-link nhóm AI
-  assert.ok(ai.includes('AI — TRẠNG THÁI VÀ CÀI ĐẶT'));
-  assert.ok(ai.includes('Username: post.locket'));
+  assert.ok(ai.includes('AI — KHÓA AI CỦA BẠN'));
+  assert.ok(ai.includes('Tên Locket của bạn: post.locket'));
   await bot.say('u1', 'menu');
 
   const bot2 = makeBot();
