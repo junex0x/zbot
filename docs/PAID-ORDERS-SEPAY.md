@@ -1,9 +1,15 @@
 # Đơn trả phí trong bot + SePay (30.000đ / 60.000đ)
 
 Khách mua gói Locket Gold 1 năm (30.000đ) hoặc vĩnh viễn (60.000đ) ngay
-trong bot Zalo. Gold **chỉ kích hoạt sau khi thanh toán được xác nhận**:
-SePay khớp tự động, hoặc chủ xác nhận tay trong admin. Tạo đơn không
-thu tiền, không kích hoạt.
+trong bot Zalo, giá thu đúng gói khách chọn. Thanh toán được xác nhận
+(SePay khớp tự động hoặc chủ xác nhận tay) thì hệ thống **tự kích hoạt
+Gold 24 giờ cho khách dùng ngay** — vì số dư API của chủ có thể đang
+hết, chưa mua được gói năm/vĩnh viễn ngay lúc đó. Chủ **nâng cấp đúng
+gói khách đã mua bằng tay khi rảnh** ở hàng chờ mục 7 admin. Gói khách
+mua chỉ hiện trong admin, **không hiện trên web khách** và không hiện
+như gói hiện tại của khách; khách chỉ thấy Gold đã kích hoạt, hạn hiện
+tại, và lời báo admin sẽ hoàn tất nâng cấp sớm. Tạo đơn không thu
+tiền, không kích hoạt.
 
 ## Luồng khách
 
@@ -22,15 +28,22 @@ thu tiền, không kích hoạt.
    - Bot nói rõ: hệ thống tự kiểm tra trong vài phút, không cần gửi
      ảnh biên lai. Khách vẫn gõ được `đã chuyển khoản` để báo tay.
 5. SePay khớp đúng mã đơn + đúng số tiền → hệ thống xác nhận thanh
-   toán → kích hoạt Gold → bot báo khách kèm hạn dùng + hướng dẫn cài
-   iPhone. Chủ cũng nhận thông báo trên Zalo.
+   toán → kích hoạt Gold 24 giờ ngay → bot báo khách: đã nhận thanh
+   toán, Gold đã kích hoạt dùng ngay, hạn hiện tại, admin sẽ hoàn tất
+   nâng cấp đúng gói đã mua sớm + hướng dẫn cài iPhone. Đơn vào hàng
+   chờ **Chờ nâng cấp đúng gói** trong admin (mục 7), xếp đơn chờ lâu
+   nhất lên trước, chờ hơn 24 giờ có dòng cảnh báo. Chủ nâng cấp xong
+   bấm **Đã nâng cấp xong** → bot báo khách đã nâng cấp hoàn tất.
 6. Sai số tiền / không có mã đơn / giao dịch trùng: giao dịch được lưu
    lại, đơn chuyển **Cần kiểm tra**, chủ được báo, **không tự kích
    hoạt**. Chủ xác nhận tay hoặc hủy kèm lý do trong admin (mục 7
    "Đơn trả phí và SePay"); bot báo kết quả cho khách.
 7. Danh sách đơn trong bot hiện trạng thái plain: Chờ chuyển khoản /
    Đang chờ admin xác nhận / Đã xác nhận thanh toán, đang kích hoạt /
-   Đã kích hoạt / Đã hủy / Cần kiểm tra.
+   Đã kích hoạt Gold, admin đang hoàn tất nâng cấp / Đã kích hoạt /
+   Đã hủy / Cần kiểm tra. Kích hoạt 24 giờ cũng lỗi (ví dụ tên đã dùng
+   hết lượt 24 giờ và chưa có Gold) thì đơn vào Cần kiểm tra, chủ được
+   báo ngay, khách được báo admin đang xử lý.
 
 Tên Locket đã có trên hệ thống mà khách chưa xác minh bằng mã riêng thì
 bot không tạo đơn (tránh mua rồi chiếm tài khoản người khác). Khách đã
@@ -40,8 +53,11 @@ liên kết tên của mình thì gia hạn bình thường.
 
 ### 1. Chạy migration (một lần)
 
-Chạy `migrations/202612170008_paid_orders_sepay.sql` trong Supabase SQL
-Editor (sau khi đã sao lưu và đã chạy 005 + 006). Chưa chạy thì bot tự
+Chạy `migrations/202612170008_paid_orders_sepay.sql` rồi
+`migrations/202612170009_paid_upgrade_queue.sql` trong Supabase SQL
+Editor (sau khi đã sao lưu và đã chạy 005 + 006). Chưa chạy 009 thì đơn
+đã kích hoạt vẫn hiện trong hàng chờ nâng cấp, nhưng bấm Đã nâng cấp
+xong sẽ báo cần chạy migration trước. Chưa chạy thì bot tự
 quay về luồng nhắn admin mua tay, không lỗi, không bịa thông tin ngân
 hàng.
 
@@ -49,9 +65,8 @@ hàng.
 
 - Ngân hàng / Số tài khoản / Chủ tài khoản nhận tiền (chuyển khoản thủ
   công dự phòng). Điền đủ cả ba hoặc để trống cả ba.
-- Mã gói kích hoạt 1 năm và vĩnh viễn: lấy ở mục **Mua gói** (mã của
-  gói chủ vẫn mua cho khách). Thiếu mã gói thì đơn đã trả tiền sẽ nằm ở
-  Cần kiểm tra chờ xử lý tay, không kích hoạt bừa.
+- Không cần mã gói kích hoạt nữa: thanh toán xong hệ thống tự kích
+  hoạt 24 giờ, chủ nâng cấp đúng gói bằng tay ở mục 7 khi rảnh.
 
 Giá trong bot cố định 30.000đ / 60.000đ để khớp thanh toán tự động.
 
@@ -96,12 +111,15 @@ Trong SePay: **Payment Gateway → Configuration → IPN**:
 ### 6. Kiểm tra sau cấu hình
 
 Admin → Bot Zalo → mục 7 "Đơn trả phí và SePay": thấy thông tin ngân
-hàng đã điền, mã gói đã điền, và sau giao dịch đầu tiên là thời gian
+hàng đã điền, số đơn chờ nâng cấp đúng gói, và sau giao dịch đầu tiên là thời gian
 SePay gửi gần nhất + danh sách giao dịch chưa khớp (nếu có).
 
 ## Vận hành hằng ngày
 
-- Bình thường không cần đụng: SePay khớp là tự kích hoạt + báo khách.
+- SePay khớp là tự kích hoạt 24 giờ + báo khách; việc của chủ là nâng
+  cấp đúng gói ở hàng chờ mục 7 khi rảnh rồi bấm Đã nâng cấp xong.
+  Ưu tiên đơn có cảnh báo chờ hơn 24 giờ (Gold 24 giờ của khách sắp
+  hoặc đã hết hạn).
 - Đơn "Đang chờ admin xác nhận": khách báo đã chuyển khoản nhưng SePay
   chưa khớp (hoặc chưa cấu hình SePay). Kiểm tra tiền đã về tài khoản
   rồi bấm **Đã nhận tiền, kích hoạt** ở mục 7.
@@ -115,6 +133,7 @@ SePay gửi gần nhất + danh sách giao dịch chưa khớp (nếu có).
 - Bot chạy trên điện thoại (Termux): điện thoại tắt/mất mạng thì bot
   không báo khách được ngay; đơn và tiền vẫn ghi nhận trên máy chủ,
   khách gõ `đơn hàng` để xem trạng thái khi bot thức lại.
-- Kích hoạt dùng mã gói chủ cấu hình; hết số dư phía nhà cung cấp hoặc
-  mã gói sai thì đơn nằm Cần kiểm tra, không trừ tiền hai lần.
+- Kích hoạt tự động chỉ là gói 24 giờ; gói năm/vĩnh viễn khách đã mua
+  do chủ nâng cấp tay. Quên nâng cấp thì Gold của khách hết hạn sau
+  24 giờ — hàng chờ mục 7 cảnh báo đơn chờ hơn 24 giờ.
 - Chỉ iPhone/iPad như toàn bộ bot.

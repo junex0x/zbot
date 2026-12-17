@@ -183,9 +183,10 @@ export class MockBackend {
     if (!order) throw new BackendError('NOT_FOUND', 'Không tìm thấy đơn này trong tài khoản của bạn.');
     if (order.status === 'awaiting_payment') {
       order.claimed = true;
-      order.status = this.paidBehavior === 'complete-on-claim' ? 'completed' : 'awaiting_confirmation';
-      if (order.status === 'completed') {
-        order.expiresAt = new Date(this.now() + 365 * 86400000).toISOString();
+      order.status = this.paidBehavior === 'complete-on-claim'
+        ? 'paid_24h_pending_upgrade' : 'awaiting_confirmation';
+      if (order.status === 'paid_24h_pending_upgrade') {
+        order.expiresAt = new Date(this.now() + 24 * 3600000).toISOString();
       }
       order.updatedAt = new Date(this.now()).toISOString();
     }
@@ -197,9 +198,9 @@ export class MockBackend {
     const order = [...this.paidOrdersByKey.values()].find((o) => o.code === orderCode);
     if (!order) return null;
     order.claimed = true;
-    order.status = 'completed';
-    order.expiresAt = order.packageCode === 'lifetime'
-      ? null : new Date(this.now() + 365 * 86400000).toISOString();
+    // Confirmed payment auto-activates 24h; owner upgrades manually later.
+    order.status = 'paid_24h_pending_upgrade';
+    order.expiresAt = new Date(this.now() + 24 * 3600000).toISOString();
     order.updatedAt = new Date(this.now()).toISOString();
     return structuredClone(order);
   }

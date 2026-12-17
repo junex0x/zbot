@@ -565,7 +565,7 @@ export class ConversationEngine {
     });
     const saved = this.saveBackendOrder(order, backendOrder);
     this.audit('paid.order.created', userId, username);
-    if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
+    if (['completed','paid_24h_pending_upgrade'].includes(saved.status)) return this.reportOrder(userId, saved, null, backendOrder);
     return this.showPaidPayment(userId, saved, backendOrder.payment);
   }
   paymentConfigured() {
@@ -636,7 +636,7 @@ export class ConversationEngine {
         `Chưa báo được cho hệ thống lúc này. Đơn ${order.code} vẫn được giữ nguyên, bạn thử lại sau ít phút hoặc nhắn admin nhé: ${this.config.adminContactUrl}`);
     }
     const saved = this.saveBackendOrder(order, backendOrder);
-    if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
+    if (['completed','paid_24h_pending_upgrade'].includes(saved.status)) return this.reportOrder(userId, saved, null, backendOrder);
     if (saved.status === 'cancelled') {
       return this.showMenu(userId, `Đơn ${saved.code} đã bị hủy. Nếu bạn đã chuyển khoản, nhắn admin để được kiểm tra nhé: ${this.config.adminContactUrl}`);
     }
@@ -656,7 +656,7 @@ export class ConversationEngine {
       return this.showMenu(userId, `Chưa kiểm tra được đơn ${order.code} lúc này. Bạn thử lại sau ít phút nhé; đơn vẫn được giữ nguyên.`);
     }
     const saved = this.saveBackendOrder(order, backendOrder);
-    if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
+    if (['completed','paid_24h_pending_upgrade'].includes(saved.status)) return this.reportOrder(userId, saved, null, backendOrder);
     return this.showOrderDetail(userId, saved,
       `Đã tải trạng thái mới nhất của đơn ${saved.code}.`);
   }
@@ -915,7 +915,7 @@ export class ConversationEngine {
   reportOrder(userId, order, prefix = null, backendOrder = null) {
     const lines = [];
     if (prefix) lines.push(prefix);
-    if (order.status === 'completed') {
+    if (['completed','paid_24h_pending_upgrade'].includes(order.status)) {
       const isTrial = order.packageCode === 'trial_24h';
       if (isTrial && (!order.expiresAt || Date.parse(order.expiresAt) <= this.now())) {
         const review = this.orders.update(order, { status: 'review' });
@@ -935,9 +935,13 @@ export class ConversationEngine {
       frames.push([
         'KÍCH HOẠT THÀNH CÔNG', '',
         `Tên Locket của bạn: ${order.username}`,
-        `Gói: ${isTrial ? 'Gold 24 giờ' : (PAID_PACKAGE_NAMES[order.packageCode] ?? order.packageCode)}`,
+        `Gói: ${isTrial ? 'Gold 24 giờ' : 'Locket Gold'}`,
         `Mã đơn: ${order.code ?? order.id}`,
-        order.expiresAt ? `Hết hạn: ${formatTimeVN(order.expiresAt)}` : 'Hết hạn: vĩnh viễn',
+        order.expiresAt ? `Hết hạn hiện tại: ${formatTimeVN(order.expiresAt)}` : 'Hết hạn: đang cập nhật',
+        ...(!isTrial && order.status === 'paid_24h_pending_upgrade'
+          ? ['', 'Đã nhận thanh toán và Gold đã kích hoạt cho bạn dùng ngay.',
+             'Admin sẽ hoàn tất nâng cấp đúng gói bạn đã mua trong thời gian sớm nhất, xong bot sẽ báo tại đây.']
+          : []),
         ...(this.config.postActivationMessage
           ? ['', this.config.postActivationMessage] : []),
       ].join('\n'));
@@ -1385,7 +1389,7 @@ export class ConversationEngine {
     lines.push('CHI TIẾT ĐƠN HÀNG', '',
       `Mã đơn: ${order.code ?? order.id}`,
       `Tên Locket của bạn: ${order.username}`,
-      `Gói: ${order.packageCode === 'trial_24h' ? 'Gold dùng thử 24 giờ' : (PAID_PACKAGE_NAMES[order.packageCode] ?? order.packageCode)}`,
+      `Gói: ${order.packageCode === 'trial_24h' ? 'Gold dùng thử 24 giờ' : 'Locket Gold'}`,
       order.price === 0 ? 'Chi phí: không cần chuyển khoản' : `Giá: ${formatVnd(order.price)}`,
       `Trạng thái: ${ORDER_STATUS_LABELS[order.status] ?? 'Chưa xác định'}`,
       `Cập nhật lần cuối: ${formatTimeVN(order.updatedAt)}`,
@@ -1424,7 +1428,7 @@ export class ConversationEngine {
       return this.showOrderDetail(userId, review, `Đơn ${order.code ?? order.id} đang được kiểm tra kết quả. Bạn chưa cần tạo lại yêu cầu.`);
     }
     const saved = this.saveBackendOrder(order, backendOrder);
-    if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
+    if (['completed','paid_24h_pending_upgrade'].includes(saved.status)) return this.reportOrder(userId, saved, null, backendOrder);
     return this.showOrderDetail(userId, saved, `Đã tải trạng thái mới nhất của đơn ${saved.code ?? saved.id}.`);
   }
   /** Server -> bot -> customer notice (customer_message command).
@@ -1434,14 +1438,22 @@ export class ConversationEngine {
     const userId = payload.zaloUserId;
     if (!userId) return [];
     const order = payload.orderCode ? this.orders.byCode(payload.orderCode) : null;
-    const packageName = PAID_PACKAGE_NAMES[payload.packageCode]
-      ?? (payload.packageCode === 'trial_24h' ? 'Gold dùng thử 24 giờ' : 'Locket Gold');
+    // Purchased package is never named back to the customer here.
+    if (payload.kind === 'paid_upgraded') {
+      if (order) this.orders.update(order, { status: 'completed' });
+      return [[
+        'ĐÃ NÂNG CẤP XONG', '',
+        `Mã đơn: ${payload.orderCode ?? ''}`,
+        ...(payload.username ? [`Tên Locket của bạn: ${payload.username}`] : []), '',
+        'Admin đã hoàn tất nâng cấp đúng gói bạn đã mua. Bạn mở Locket kiểm tra lại nhé.',
+        'Cần hỗ trợ thêm cứ nhắn bot gõ: hỗ trợ',
+      ].join('\n')];
+    }
     if (payload.kind === 'paid_rejected') {
       if (order) this.orders.update(order, { status: 'cancelled' });
       return [[
         'ĐƠN ĐÃ HỦY', '',
         `Mã đơn: ${payload.orderCode ?? ''}`,
-        `Gói: ${packageName}`,
         ...(payload.username ? [`Tên Locket của bạn: ${payload.username}`] : []),
         ...(payload.reason ? ['', `Lý do: ${payload.reason}`] : []), '',
         'Nếu bạn đã chuyển khoản, nhắn bot gõ: hỗ trợ — admin sẽ kiểm tra và xử lý cho bạn.',
@@ -1452,7 +1464,6 @@ export class ConversationEngine {
       return [[
         'ĐÃ NHẬN THANH TOÁN, ĐANG KIỂM TRA', '',
         `Mã đơn: ${payload.orderCode ?? ''}`,
-        `Gói: ${packageName}`, '',
         'Admin đang kiểm tra để kích hoạt cho bạn. Bạn không cần chuyển lại.',
         'Có kết quả bot sẽ báo ngay tại đây.',
       ].join('\n')];
@@ -1465,15 +1476,14 @@ export class ConversationEngine {
         }).catch(() => null);
         if (backendOrder) {
           const saved = this.saveBackendOrder(order, backendOrder);
-          if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
+          if (['completed','paid_24h_pending_upgrade'].includes(saved.status)) return this.reportOrder(userId, saved, null, backendOrder);
           if (payload.kind === 'paid_activated') return this.reportOrder(userId, saved, null, backendOrder);
         }
       }
       return [[
         'ĐÃ XÁC NHẬN THANH TOÁN', '',
         `Mã đơn: ${payload.orderCode ?? ''}`,
-        `Gói: ${packageName}`, '',
-        'Hệ thống đang kích hoạt Gold cho bạn. Xong bot sẽ báo và hướng dẫn cài đặt ngay tại đây.',
+        'Gold sẽ được kích hoạt cho bạn dùng ngay, admin sẽ hoàn tất nâng cấp đúng gói bạn đã mua trong thời gian sớm nhất. Xong bot sẽ báo và hướng dẫn cài đặt ngay tại đây.',
       ].join('\n')];
     }
     return [];

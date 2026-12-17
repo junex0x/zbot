@@ -16,7 +16,7 @@ test('kích hoạt 24 giờ: xác nhận rõ ràng, thành công kèm hạn th�
   assert.equal(bot.backend.createCalls, 0); // chưa xác nhận thì chưa gọi backend
   const done = join(await bot.say('u1', '1'));
   assert.ok(done.includes('KÍCH HOẠT THÀNH CÔNG'));
-  assert.ok(done.includes('alice.locket') && done.includes('Hết hạn:'));
+  assert.ok(done.includes('alice.locket') && done.includes('Hết hạn hiện tại:'));
   assert.ok(done.includes('giờ Việt Nam'));
   for (const s of ['cài từng bước', 'Chỉnh sửa Locket của tôi', 'Cần người hỗ trợ']) {
     assert.ok(done.toLowerCase().includes(s.toLowerCase()), s);

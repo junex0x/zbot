@@ -7,7 +7,8 @@ export const ORDER_STATUS_LABELS = {
   awaiting_payment: 'Chờ chuyển khoản',
   awaiting_confirmation: 'Đang chờ admin xác nhận',
   activating: 'Đã xác nhận thanh toán, đang kích hoạt',
-  review: 'Cần kiểm tra', completed: 'Đã kích hoạt', failed: 'Không thành công',
+  review: 'Cần kiểm tra', completed: 'Đã kích hoạt',
+  paid_24h_pending_upgrade: 'Đã kích hoạt Gold, admin đang hoàn tất nâng cấp', failed: 'Không thành công',
   cancelled: 'Đã hủy', expired: 'Đã hết hạn',
 };
 export const PAID_PACKAGE_NAMES = { year: 'Locket Gold 1 năm', lifetime: 'Locket Gold vĩnh viễn' };
