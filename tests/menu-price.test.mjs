@@ -17,23 +17,26 @@ test('trang chủ khách mới: 4 lựa chọn dễ hiểu, lệnh không dấu 
   assert.ok(invalid.includes('mình chưa hiểu ý bạn'));
 });
 
-test('bảng giá từ config; gói trả phí không tạo đơn, chỉ gửi liên hệ + mẫu tin', async () => {
-  const bot = makeBot();
+test('bảng giá từ config; chọn gói tạo đơn trả phí và gửi cách thanh toán', async () => {
+  const bot = makeBot({ config: { payment: {
+    bankName: 'MB Bank', accountNumber: '0123456789', accountHolder: 'CHU TAI KHOAN', note: '',
+  } } });
   await bot.say('u1', 'menu');
   const price = join(await bot.say('u1', '2'));
   assert.ok(price.includes('30.000đ') && price.includes('60.000đ'));
   const pick = join(await bot.say('u1', '1'));
-  assert.ok(pick.includes('MUA GOLD — NHẬP USERNAME'));
-  assert.ok(pick.includes('Chưa quyết định thì gõ: chưa'));
-  const year = join(await bot.say('u1', 'chưa')); // chưa quyết định
-  assert.ok(year.includes('https://zalo.me/0783993549'));
-  assert.ok(year.includes('Chào admin, mình muốn mua Locket Gold 1 năm.'));
-  await bot.say('u1', '0'); // quay lại bảng giá
-  await bot.say('u1', '2'); // gói vĩnh viễn -> nhập username
-  const life = join(await bot.say('u1', 'chưa')); // chưa quyết định
-  assert.ok(life.includes('Chào admin, mình muốn mua Locket Gold vĩnh viễn.'));
-  assert.equal(bot.store.all('orders').length, 0);
-  assert.equal(bot.backend.createCalls, 0);
+  assert.ok(pick.includes('MUA GOLD — NHẬP TÊN LOCKET'));
+  const confirm = join(await bot.say('u1', 'new.buyer'));
+  assert.ok(confirm.includes('KIỂM TRA TRƯỚC KHI ĐẶT HÀNG'));
+  assert.ok(confirm.includes('30.000đ'));
+  const pay = join(await bot.say('u1', '1'));
+  assert.ok(pay.includes('ĐƠN ĐÃ TẠO — THANH TOÁN'));
+  assert.ok(pay.includes('Số tài khoản: 0123456789'));
+  assert.ok(pay.includes('Nội dung chuyển khoản: LS'));
+  assert.ok(pay.includes('tự kiểm tra trong vài phút'));
+  assert.equal(bot.store.all('orders').length, 1);
+  assert.equal(bot.backend.paidCreateCalls, 1);
+  assert.equal(bot.backend.createCalls, 0); // không kích hoạt dùng thử
 });
 
 test('giá đổi theo config; liên hệ khách độc lập người nhận thông báo', async () => {
@@ -74,28 +77,25 @@ test('chế độ bảo trì và tắt tự trả lời', async () => {
   assert.deepEqual(await bot2.say('u1', 'menu'), []);
 });
 
-test('mua gói trả phí: chọn username đã liên kết / nhập khác / chưa quyết định cho mẫu tin admin', async () => {
+test('mua gói trả phí: username đang chọn đi thẳng xác nhận; chưa quyết định thì liên hệ admin', async () => {
   const bot = makeBot();
   await bot.activate('u1', 'buyer.locket');
   await bot.say('u1', 'menu');
   await bot.say('u1', '4'); // mua thêm hoặc gia hạn
-  const linked = join(await bot.say('u1', '1')); // gói 1 năm -> liên hệ ngay với username đang chọn
-  assert.ok(linked.includes('Tên Locket của bạn: buyer.locket'));
-  assert.ok(linked.includes('Chào admin, mình muốn mua Locket Gold 1 năm cho username buyer.locket.'));
-  const pick = join(await bot.say('u1', '1')); // mua cho username khác
-  assert.ok(pick.includes('MUA GOLD — CHỌN USERNAME'));
-  assert.ok(pick.includes('1. buyer.locket'));
-  const input = join(await bot.say('u1', '2')); // nhập username khác
-  assert.ok(input.includes('MUA GOLD — NHẬP USERNAME'));
-  const bad = join(await bot.say('u1', 'Tên Không Hợp Lệ!'));
-  assert.ok(bad.includes('mình chưa đọc được'));
-  const typed = join(await bot.say('u1', 'other.name'));
-  assert.ok(typed.includes('Chào admin, mình muốn mua Locket Gold 1 năm cho username other.name.'));
-  await bot.say('u1', '1'); // mua cho username khác
-  const undecided = join(await bot.say('u1', '3')); // chưa quyết định
-  assert.ok(undecided.includes('Tên Locket của bạn: Chưa quyết định'));
-  assert.ok(undecided.includes('Chào admin, mình muốn mua Locket Gold 1 năm.'));
-  assert.ok(!undecided.includes('Gold 1 năm cho username'));
-  assert.equal(bot.store.all('orders').length, 1); // chỉ đơn dùng thử, mua không tạo đơn
-  assert.equal(bot.backend.createCalls, 1);
+  const confirm = join(await bot.say('u1', '1')); // gói 1 năm, username đang chọn
+  assert.ok(confirm.includes('KIỂM TRA TRƯỚC KHI ĐẶT HÀNG'));
+  assert.ok(confirm.includes('Tên Locket của bạn: buyer.locket'));
+  const pay = join(await bot.say('u1', 'đồng ý'));
+  assert.ok(pay.includes('ĐƠN ĐÃ TẠO — THANH TOÁN'));
+  // Chưa cấu hình chuyển khoản + chưa có link SePay: hướng dẫn nhắn admin kèm mã đơn
+  assert.ok(pay.includes('https://zalo.me/0783993549'));
+  assert.equal(bot.store.all('orders').length, 2); // dùng thử + đơn trả phí
+  // Khách mới chưa quyết định username: liên hệ admin như trước
+  const bot2 = makeBot();
+  await bot2.say('u2', 'giá');
+  await bot2.say('u2', '2');
+  const undecided = join(await bot2.say('u2', 'chưa'));
+  assert.ok(undecided.includes('LIÊN HỆ MUA GOLD'));
+  assert.ok(undecided.includes('Chào admin, mình muốn mua Locket Gold vĩnh viễn.'));
+  assert.equal(bot2.store.all('orders').length, 0);
 });

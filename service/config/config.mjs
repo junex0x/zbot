@@ -10,6 +10,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   packageNames: { year: '1 năm', lifetime: 'vĩnh viễn' },
   // Where paid-package customers are sent. Configurable; NOT the notification recipient.
   adminContactUrl: 'https://zalo.me/0783993549',
+  // Manual-transfer fallback for paid orders, admin-configured. Empty =
+  // not configured: bot falls back to contact-admin and never invents
+  // bank details. The SePay checkout link (when configured server-side)
+  // is primary; this is shown alongside as the manual option.
+  payment: { bankName: '', accountNumber: '', accountHolder: '', note: '' },
   customerSiteUrl: 'https://hinalkg12.vercel.app',
   adminSiteUrl: '', // optional, only used inside owner notifications
   // Defaults preserve the bot's current menu wording; admin config_sync
@@ -148,6 +153,23 @@ export function validateConfig(cfg) {
   checkHttpsUrl(cfg.customerSiteUrl, 'customerSiteUrl', errors);
   checkHttpsUrl(cfg.adminSiteUrl, 'adminSiteUrl', errors, { allowEmpty: true });
   for (const f of ['greeting', 'menuIntro', 'faqText', 'maintenanceMessage']) checkText(cfg[f] ?? '', f, errors);
+  // Payment info is public bank details shown to customers, not a secret;
+  // still shape-checked so a pasted key can never be displayed.
+  if (cfg.payment !== undefined) {
+    if (typeof cfg.payment !== 'object' || cfg.payment === null || Array.isArray(cfg.payment)) {
+      errors.push('payment phải là object');
+    } else {
+      for (const f of ['bankName', 'accountHolder', 'note']) {
+        const v = cfg.payment[f] ?? '';
+        if (typeof v !== 'string' || v.length > 120) errors.push(`payment.${f} chưa hợp lệ`);
+        else if (v && FORBIDDEN_CONTENT.some((re) => re.test(v))) errors.push(`payment.${f} chứa nội dung không được phép`);
+      }
+      const acct = cfg.payment.accountNumber ?? '';
+      if (typeof acct !== 'string' || (acct !== '' && !/^[0-9][0-9 .]{3,29}$/.test(acct))) {
+        errors.push('payment.accountNumber phải là số tài khoản (chữ số) hoặc để trống');
+      }
+    }
+  }
   for (const f of ['trialBenefits', 'trialConditions']) {
     if (!Array.isArray(cfg[f])) errors.push(`${f} phải là danh sách`);
     else cfg[f].forEach((t, i) => checkText(t, `${f}[${i}]`, errors));

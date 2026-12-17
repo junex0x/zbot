@@ -2,7 +2,7 @@
 // every issuance goes through the backend client after an explicit
 // confirmation screen, with an idempotency key claimed before any await.
 import { normalizeText, formatVnd, formatTimeVN, newId, sleep, canonicalChoice, isHelp } from '../util.mjs';
-import { OrderBook, ORDER_STATUS_LABELS, idempotencyKeyFor } from '../orders/orders.mjs';
+import { OrderBook, ORDER_STATUS_LABELS, PAID_PACKAGE_NAMES, idempotencyKeyFor } from '../orders/orders.mjs';
 import { GROUP_KEYWORDS, GROUP_KEYWORD_LABEL } from './keywords.mjs';
 
 const USERNAME_RE = /^[a-z0-9._]{3,30}$/;
@@ -139,7 +139,7 @@ export class ConversationEngine {
       'BẢNG GIÁ LOCKET GOLD', '',
       `Gói ${this.config.packageNames.year}: ${formatVnd(this.config.prices.year)}`,
       `Gói ${this.config.packageNames.lifetime}: ${formatVnd(this.config.prices.lifetime)}`, '',
-      'Chọn gói để liên hệ admin mua trực tiếp:',
+      'Bạn chọn gói muốn mua nhé. Bot tạo đơn và gửi cách thanh toán ngay tại đây:',
       `1. Mua gói ${this.config.packageNames.year}`,
       `2. Mua gói ${this.config.packageNames.lifetime}`,
       '3. Dùng thử Gold 24 giờ', '',
@@ -261,7 +261,7 @@ export class ConversationEngine {
     }
 
     if (['menu', 'bat dau', 'start', 'trang chu', 'home'].includes(norm)) return this.showMenu(zaloUserId);
-    const NAV_STEPS = ['menu', 'price', 'price_contact', 'post_activation', 'orders', 'orders_empty', 'manage', 'manage_detail'];
+    const NAV_STEPS = ['menu', 'price', 'price_contact', 'paid_payment', 'post_activation', 'orders', 'orders_empty', 'manage', 'manage_detail'];
     if (NAV_STEPS.includes(conv?.step ?? 'menu')) {
       const groupByKeyword = GROUP_KEYWORDS;
       if (['dung thu', 'kich hoat', 'trial'].includes(norm)) return this.startActivation(zaloUserId);
@@ -280,6 +280,13 @@ export class ConversationEngine {
         return this.startManagement(zaloUserId);
       }
     }
+    if (['da chuyen khoan', 'chuyen khoan roi', 'da thanh toan', 'thanh toan roi'].includes(norm)
+      && !['support_text', 'link_code', 'unlink_code'].includes(conv?.step ?? 'menu')) {
+      const open = this.orders.forUser(zaloUserId)
+        .find((o) => ['awaiting_payment', 'awaiting_confirmation'].includes(o.status));
+      if (open) return this.claimPaid(zaloUserId, open);
+      return this.showMenu(zaloUserId, 'Mình chưa thấy đơn nào đang chờ thanh toán của bạn. Bạn gõ giá để xem gói và đặt mua nhé.');
+    }
     if (norm === 'huy') {
       return this.showMenu(zaloUserId, 'Đã dừng thao tác. Chưa có thay đổi mới nào được lưu.');
     }
@@ -288,10 +295,10 @@ export class ConversationEngine {
     const step = conv?.step ?? 'menu';
     // Forgiving input on choice screens: "số 1", "một", "đồng ý", "ok",
     // "ừ" pick 1; "không" goes back. Free-text steps are never rewritten.
-    const TEXT_STEPS = ['activation_username', 'price_username_input',
+    const TEXT_STEPS = ['activation_username', 'price_username_input', 'paid_username_input',
       'link_username', 'link_code', 'unlink_code', 'support_text', 'guide_error'];
     const choiceNorm = TEXT_STEPS.includes(step) ? norm : canonicalChoice(norm);
-    if (PRICE_KEYWORDS.test(norm) && ['menu', 'price', 'post_activation', 'orders', 'orders_empty', 'manage', 'manage_detail'].includes(step)) {
+    if (PRICE_KEYWORDS.test(norm) && ['menu', 'price', 'paid_payment', 'post_activation', 'orders', 'orders_empty', 'manage', 'manage_detail'].includes(step)) {
       const t = this.priceText();
       this.setStep(zaloUserId, 'price', {}, t);
       return [t];
@@ -303,6 +310,10 @@ export class ConversationEngine {
       case 'price_username': return this.onPriceUsername(zaloUserId, choiceNorm, conv);
       case 'price_username_input': return this.onPriceUsernameInput(zaloUserId, text, conv);
       case 'price_contact': return this.onPriceContact(zaloUserId, choiceNorm, conv);
+      case 'paid_username': return this.onPaidUsername(zaloUserId, choiceNorm, conv);
+      case 'paid_username_input': return this.onPaidUsernameInput(zaloUserId, text, conv);
+      case 'paid_confirm': return this.onPaidConfirm(zaloUserId, choiceNorm, conv);
+      case 'paid_payment': return this.onPaidPayment(zaloUserId, choiceNorm, conv);
       case 'activation_choose': return this.onActivationChoose(zaloUserId, choiceNorm, conv);
       case 'activation_username': return this.onActivationUsername(zaloUserId, text, conv);
       case 'activation_owned': return this.onActivationOwned(zaloUserId, choiceNorm, conv);
@@ -341,7 +352,11 @@ export class ConversationEngine {
     const step = conv?.step ?? 'menu';
     const explain = {
       menu: 'Đây là trang chính. Bạn chỉ cần gõ một số rồi gửi, ví dụ gõ 1 là chọn mục đầu tiên.',
-      price: 'Đây là bảng giá. Gõ số của gói bạn muốn mua, ví dụ gõ 1 là gói đầu tiên. Bot không thu tiền ở đây.',
+      price: 'Đây là bảng giá. Gõ số của gói bạn muốn mua, ví dụ gõ 1 là gói 1 năm. Bot sẽ tạo đơn và gửi cách thanh toán.',
+      paid_username: 'Bot đang hỏi bạn mua Gold cho tên Locket nào. Gõ số của tên đúng, ví dụ gõ 1.',
+      paid_username_input: 'Bot đang chờ bạn gửi tên Locket của bạn, ví dụ: hina.locket. Chưa quyết định thì gõ: chưa',
+      paid_confirm: 'Bot đang chờ bạn xác nhận đặt hàng. Gõ 1 hoặc gõ đồng ý là tạo đơn, chưa phải chuyển tiền ngay. Gõ 0 là quay lại.',
+      paid_payment: 'Đây là thông tin thanh toán của đơn. Bạn bấm link thanh toán hoặc chuyển khoản đúng số tiền và nội dung mã đơn. Chuyển xong gõ: đã chuyển khoản',
       price_username: 'Bot đang hỏi bạn mua Gold cho tên Locket nào. Gõ số của tên đúng, ví dụ gõ 1.',
       price_username_input: 'Bot đang chờ bạn gửi tên Locket của bạn, ví dụ: hina.locket. Chưa biết thì gõ: chưa',
       price_contact: 'Đây là cách liên hệ admin để mua. Bạn bấm vào link Zalo của admin và gửi lời nhắn mẫu ở trên.',
@@ -375,7 +390,8 @@ export class ConversationEngine {
   }
   goBack(userId) {
     const step = this.conv(userId)?.step;
-    if (['price_username', 'price_username_input', 'price_contact'].includes(step)) {
+    if (['price_username', 'price_username_input', 'price_contact',
+      'paid_username', 'paid_username_input', 'paid_confirm'].includes(step)) {
       const t = this.priceText();
       this.setStep(userId, 'price', {}, t);
       return [t];
@@ -430,26 +446,219 @@ export class ConversationEngine {
   }
   async onPrice(userId, norm) {
     if (norm === '1' || norm === '2') {
-      // Paid choices NEVER create orders / charge / activate.
       const key = norm === '1' ? 'year' : 'lifetime';
       const known = this.knownUsername(userId);
-      if (known) return this.showPriceContact(userId, key, known);
-      if (!this.linksFor(userId).length) {
-        const t = ['MUA GOLD — NHẬP USERNAME', '',
-          `Gói bạn chọn: ${this.config.packageNames[key]}`,
-          `Giá: ${formatVnd(this.config.prices[key])}`, '',
-          'Bạn muốn mua gói này cho tên Locket nào? Gửi tên đó nhé.',
-          'Ví dụ: hina.locket',
-          'Chưa quyết định thì gõ: chưa', '',
-          '0. Quay lại bảng giá'].join('\n');
-        this.setStep(userId, 'price_username_input', { packageKey: key }, t);
-        return [t];
-      }
-      return this.showPriceUsername(userId, key);
+      if (known) return this.showPaidConfirm(userId, key, known);
+      const linked = this.linksFor(userId).map((l) => l.username);
+      if (linked.length) return this.showPaidUsername(userId, key, linked);
+      return this.showPaidUsernameInput(userId, key);
     }
     if (norm === '3') return this.startActivation(userId);
     if (norm === '0') return this.showMenu(userId);
     return this.invalid(userId, this.conv(userId));
+  }
+  showPaidUsername(userId, packageKey, usernames) {
+    const lines = [
+      'MUA GOLD — CHỌN TÊN LOCKET', '',
+      `Gói bạn chọn: ${this.config.packageNames[packageKey]}`,
+      `Giá: ${formatVnd(this.config.prices[packageKey])}`, '',
+      'Bạn muốn mua gói này cho tên Locket nào? Gõ số của tên đúng nhé.', '',
+    ];
+    usernames.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
+    lines.push(`${usernames.length + 1}. Nhập tên Locket khác`, '', '0. Quay lại bảng giá');
+    const t = lines.join('\n');
+    this.setStep(userId, 'paid_username', { packageKey, usernames }, t);
+    return [t];
+  }
+  onPaidUsername(userId, norm, conv) {
+    const { packageKey, usernames } = conv.data;
+    if (norm === '0') {
+      const t = this.priceText();
+      this.setStep(userId, 'price', {}, t);
+      return [t];
+    }
+    const n = Number(norm);
+    if (Number.isInteger(n) && n >= 1 && n <= usernames.length) {
+      return this.showPaidConfirm(userId, packageKey, usernames[n - 1]);
+    }
+    if (n === usernames.length + 1) return this.showPaidUsernameInput(userId, packageKey);
+    return this.invalid(userId, conv);
+  }
+  showPaidUsernameInput(userId, packageKey) {
+    const t = ['MUA GOLD — NHẬP TÊN LOCKET', '',
+      `Gói bạn chọn: ${this.config.packageNames[packageKey]}`,
+      `Giá: ${formatVnd(this.config.prices[packageKey])}`, '',
+      'Bạn muốn mua gói này cho tên Locket nào? Gửi tên đó nhé.',
+      'Tên Locket là tên bạn dùng để đăng nhập Locket. Ví dụ: hina.locket', '',
+      'Chỉ gửi tên Locket thôi, không gửi mật khẩu nhé.',
+      'Chưa quyết định thì gõ: chưa', '',
+      '0. Quay lại bảng giá'].join('\n');
+    this.setStep(userId, 'paid_username_input', { packageKey }, t);
+    return [t];
+  }
+  onPaidUsernameInput(userId, text, conv) {
+    if (normalizeText(text) === '0') {
+      const t = this.priceText();
+      this.setStep(userId, 'price', {}, t);
+      return [t];
+    }
+    if (['chua', 'chua quyet dinh'].includes(normalizeText(text))) {
+      return this.showPriceContact(userId, conv.data.packageKey, null);
+    }
+    const username = String(text).trim().toLowerCase();
+    if (!USERNAME_RE.test(username)) {
+      return ['Tên Locket này mình chưa đọc được. Tên Locket thường giống ví dụ này: hina.locket — chỉ gồm chữ thường, số, dấu chấm hoặc gạch dưới. Bạn kiểm tra rồi gửi lại nhé.', conv.lastPrompt];
+    }
+    return this.showPaidConfirm(userId, conv.data.packageKey, username);
+  }
+  showPaidConfirm(userId, packageKey, username) {
+    const t = [
+      'KIỂM TRA TRƯỚC KHI ĐẶT HÀNG', '',
+      `Gói: Locket Gold ${this.config.packageNames[packageKey]}`,
+      `Giá: ${formatVnd(this.config.prices[packageKey])}`,
+      `Tên Locket của bạn: ${username}`, '',
+      'Bạn xác nhận xong, bot tạo đơn và gửi cách thanh toán.',
+      'Gold chỉ kích hoạt sau khi hệ thống xác nhận đã nhận tiền.', '',
+      'Gõ 1 hoặc gõ đồng ý để đặt hàng',
+      'Gõ 0 để quay lại bảng giá',
+    ].join('\n');
+    this.setStep(userId, 'paid_confirm', { packageKey, username }, t);
+    return [t];
+  }
+  async onPaidConfirm(userId, norm, conv) {
+    if (norm === '0') {
+      const t = this.priceText();
+      this.setStep(userId, 'price', {}, t);
+      return [t];
+    }
+    if (norm !== '1' && norm !== 'xac nhan') return this.invalid(userId, conv);
+    const { packageKey, username } = conv.data;
+    // Stable key: repeat confirms / retries return the same open order.
+    const idempotencyKey = idempotencyKeyFor({
+      zaloUserId: userId, username, packageCode: packageKey, clientRequestId: 'paid-order',
+    });
+    let backendOrder;
+    try {
+      backendOrder = await this.backend.createPaidOrder({
+        idempotencyKey, zaloUserId: userId, username, packageKey, source: 'zalo',
+      });
+    } catch (err) {
+      if (['FORBIDDEN', 'INVALID_INPUT', 'NOT_ELIGIBLE'].includes(err.code)) {
+        return this.showMenu(userId, err.message
+          ?? 'Chưa tạo được đơn cho tên Locket này. Bạn kiểm tra lại hoặc liên hệ hỗ trợ nhé.');
+      }
+      // Paid ordering not ready server-side (pre-migration / outage):
+      // fall back to the contact-admin flow, never invent payment info.
+      this.logger?.warn('Tạo đơn trả phí chưa được, chuyển liên hệ admin',
+        { error: String(err?.code ?? 'UNAVAILABLE') });
+      const frames = this.showPriceContact(userId, packageKey, username);
+      return ['Đặt hàng tự động đang được cập nhật. Bạn nhắn admin theo hướng dẫn dưới đây để mua nhé.', ...frames];
+    }
+    const { order } = this.orders.claim({
+      id: newId('ord'), code: backendOrder.code, idempotencyKey,
+      clientRequestId: 'paid-order', source: 'zalo', zaloUserId: userId, username,
+      packageCode: packageKey, price: backendOrder.price ?? this.config.prices[packageKey],
+      status: backendOrder.status, claimed: !!backendOrder.claimed,
+      backendOrderId: backendOrder.id, expiresAt: backendOrder.expiresAt ?? null,
+      attempts: [], createdAt: backendOrder.createdAt ?? new Date(this.now()).toISOString(),
+      updatedAt: new Date(this.now()).toISOString(),
+    });
+    const saved = this.saveBackendOrder(order, backendOrder);
+    this.audit('paid.order.created', userId, username);
+    if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
+    return this.showPaidPayment(userId, saved, backendOrder.payment);
+  }
+  paymentConfigured() {
+    const p = this.config.payment ?? {};
+    return !!(p.bankName && p.accountNumber && p.accountHolder);
+  }
+  showPaidPayment(userId, order, payment = null) {
+    const amount = payment?.amount ?? order.price;
+    const lines = [
+      'ĐƠN ĐÃ TẠO — THANH TOÁN', '',
+      `Mã đơn: ${order.code ?? order.id}`,
+      `Gói: ${PAID_PACKAGE_NAMES[order.packageCode] ?? order.packageCode}`,
+      `Tên Locket của bạn: ${order.username}`,
+      `Số tiền: ${formatVnd(amount)}`, '',
+    ];
+    if (payment?.checkoutUrl) {
+      lines.push(
+        'Cách nhanh nhất: bấm link này, quét mã QR chuyển khoản là xong:',
+        payment.checkoutUrl, '',
+      );
+    }
+    if (this.paymentConfigured()) {
+      const p = this.config.payment;
+      lines.push(
+        payment?.checkoutUrl ? 'Hoặc chuyển khoản thủ công:' : 'Bạn chuyển khoản theo thông tin này nhé:',
+        `Ngân hàng: ${p.bankName}`,
+        `Số tài khoản: ${p.accountNumber}`,
+        `Chủ tài khoản: ${p.accountHolder}`,
+        `Số tiền: ${formatVnd(amount)}`,
+        `Nội dung chuyển khoản: ${order.code}`,
+        ...(p.note ? [p.note] : []), '',
+      );
+    } else if (!payment?.checkoutUrl) {
+      lines.push(
+        'Bạn nhắn admin kèm mã đơn ở trên để được gửi thông tin chuyển khoản:',
+        this.config.adminContactUrl, '',
+      );
+    }
+    lines.push(
+      'Chuyển khoản xong hệ thống tự kiểm tra trong vài phút, bạn không cần gửi ảnh biên lai.',
+      'Gold kích hoạt xong bot sẽ báo ngay tại đây.', '',
+      '1. Tôi đã chuyển khoản',
+      '2. Kiểm tra trạng thái đơn',
+      '0. Về trang chính',
+    );
+    const t = lines.join('\n');
+    this.setStep(userId, 'paid_payment',
+      { orderId: order.id, username: order.username, payment }, t);
+    return [t];
+  }
+  async onPaidPayment(userId, norm, conv) {
+    const order = this.orders.byId(conv.data.orderId);
+    if (!order || order.zaloUserId !== userId) return this.showOrders(userId);
+    if (norm === '1') return this.claimPaid(userId, order);
+    if (norm === '2') return this.refreshPaidOrder(userId, order);
+    if (norm === '0') return this.showMenu(userId);
+    return this.invalid(userId, conv);
+  }
+  /** "Đã chuyển khoản": mark claimed server-side, owner gets notified.
+   *  Activation still waits for SePay/owner confirmation. */
+  async claimPaid(userId, order) {
+    let backendOrder;
+    try {
+      backendOrder = await this.backend.markPaid({ zaloUserId: userId, orderCode: order.code });
+    } catch (err) {
+      this.logger?.warn('Báo đã chuyển khoản chưa được', { error: String(err?.code ?? 'UNAVAILABLE') });
+      return this.showMenu(userId,
+        `Chưa báo được cho hệ thống lúc này. Đơn ${order.code} vẫn được giữ nguyên, bạn thử lại sau ít phút hoặc nhắn admin nhé: ${this.config.adminContactUrl}`);
+    }
+    const saved = this.saveBackendOrder(order, backendOrder);
+    if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
+    if (saved.status === 'cancelled') {
+      return this.showMenu(userId, `Đơn ${saved.code} đã bị hủy. Nếu bạn đã chuyển khoản, nhắn admin để được kiểm tra nhé: ${this.config.adminContactUrl}`);
+    }
+    return this.showMenu(userId, [
+      'ĐÃ GHI NHẬN BẠN BÁO CHUYỂN KHOẢN', '',
+      `Mã đơn: ${saved.code}`,
+      `Trạng thái: ${ORDER_STATUS_LABELS[saved.status] ?? 'Đang chờ admin xác nhận'}`, '',
+      'Hệ thống tự kiểm tra chuyển khoản trong vài phút. Gold kích hoạt xong bot báo ngay tại đây.',
+      'Bạn không cần chuyển lại và không cần gửi ảnh biên lai.',
+    ].join('\n'));
+  }
+  async refreshPaidOrder(userId, order) {
+    const backendOrder = await this.backend.getOrderStatus({
+      idempotencyKey: order.idempotencyKey, orderId: order.code, zaloUserId: userId,
+    }).catch(() => null);
+    if (!backendOrder) {
+      return this.showMenu(userId, `Chưa kiểm tra được đơn ${order.code} lúc này. Bạn thử lại sau ít phút nhé; đơn vẫn được giữ nguyên.`);
+    }
+    const saved = this.saveBackendOrder(order, backendOrder);
+    if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
+    return this.showOrderDetail(userId, saved,
+      `Đã tải trạng thái mới nhất của đơn ${saved.code}.`);
   }
   onPriceUsername(userId, norm, conv) {
     const { packageKey, usernames } = conv.data;
@@ -690,7 +899,9 @@ export class ConversationEngine {
       code: backendOrder.code ?? local.code,
       backendOrderId: backendOrder.id ?? local.backendOrderId,
       status: backendOrder.status,
-      expiresAt: backendOrder.expiresAt ?? null,
+      claimed: backendOrder.claimed ?? local.claimed ?? false,
+      price: backendOrder.price ?? local.price,
+      expiresAt: backendOrder.expiresAt ?? local.expiresAt ?? null,
       attempts: backendOrder.attempts ?? local.attempts,
     });
   }
@@ -705,11 +916,16 @@ export class ConversationEngine {
     const lines = [];
     if (prefix) lines.push(prefix);
     if (order.status === 'completed') {
-      if (!order.expiresAt || Date.parse(order.expiresAt) <= this.now()) {
+      const isTrial = order.packageCode === 'trial_24h';
+      if (isTrial && (!order.expiresAt || Date.parse(order.expiresAt) <= this.now())) {
         const review = this.orders.update(order, { status: 'review' });
         return this.reportOrder(userId, review, prefix);
       }
-      this.linkUsername(userId, order.username, 'trial-order');
+      if (order.expiresAt && Date.parse(order.expiresAt) <= this.now()) {
+        const review = this.orders.update(order, { status: 'review' });
+        return this.reportOrder(userId, review, prefix);
+      }
+      this.linkUsername(userId, order.username, isTrial ? 'trial-order' : 'paid-order');
       this.notifications?.enqueue('activationSuccess', {
         orderCode: order.code, source: 'Zalo', username: order.username,
         packageCode: order.packageCode, amount: order.price, status: 'completed',
@@ -719,9 +935,9 @@ export class ConversationEngine {
       frames.push([
         'KÍCH HOẠT THÀNH CÔNG', '',
         `Tên Locket của bạn: ${order.username}`,
-        'Gói: Gold 24 giờ',
+        `Gói: ${isTrial ? 'Gold 24 giờ' : (PAID_PACKAGE_NAMES[order.packageCode] ?? order.packageCode)}`,
         `Mã đơn: ${order.code ?? order.id}`,
-        `Hết hạn: ${formatTimeVN(order.expiresAt)}`,
+        order.expiresAt ? `Hết hạn: ${formatTimeVN(order.expiresAt)}` : 'Hết hạn: vĩnh viễn',
         ...(this.config.postActivationMessage
           ? ['', this.config.postActivationMessage] : []),
       ].join('\n'));
@@ -757,6 +973,10 @@ export class ConversationEngine {
         `Yêu cầu cho username ${order.username} đang được kiểm tra kết quả. Bot chưa gửi lại yêu cầu để tránh kích hoạt trùng. Bạn có thể kiểm tra trạng thái hoặc liên hệ hỗ trợ.`);
     } else if (order.status === 'pending_approval') {
       lines.push(`Yêu cầu cho username ${order.username} đang chờ duyệt. Bạn có thể theo dõi trong Đơn hàng của tôi.`);
+    } else if (['awaiting_payment', 'awaiting_confirmation', 'activating'].includes(order.status)) {
+      lines.push(
+        `Đơn ${order.code ?? order.id} — ${ORDER_STATUS_LABELS[order.status]}.`,
+        'Hệ thống tự kiểm tra chuyển khoản trong vài phút. Gold kích hoạt xong bot báo ngay tại đây.');
     } else if (['pending', 'processing'].includes(order.status)) {
       lines.push(
         'ĐANG KÍCH HOẠT', '',
@@ -1165,7 +1385,7 @@ export class ConversationEngine {
     lines.push('CHI TIẾT ĐƠN HÀNG', '',
       `Mã đơn: ${order.code ?? order.id}`,
       `Tên Locket của bạn: ${order.username}`,
-      `Gói: ${order.packageCode === 'trial_24h' ? 'Gold dùng thử 24 giờ' : order.packageCode}`,
+      `Gói: ${order.packageCode === 'trial_24h' ? 'Gold dùng thử 24 giờ' : (PAID_PACKAGE_NAMES[order.packageCode] ?? order.packageCode)}`,
       order.price === 0 ? 'Chi phí: không cần chuyển khoản' : `Giá: ${formatVnd(order.price)}`,
       `Trạng thái: ${ORDER_STATUS_LABELS[order.status] ?? 'Chưa xác định'}`,
       `Cập nhật lần cuối: ${formatTimeVN(order.updatedAt)}`,
@@ -1175,7 +1395,12 @@ export class ConversationEngine {
       lines.push('', 'Lịch sử xử lý:');
       order.attempts.forEach((a) => lines.push(`${formatTimeVN(a.at)} — ${a.action}`));
     }
-    lines.push('', '1. Kiểm tra trạng thái mới nhất', '2. Hỗ trợ về đơn này', '', '0. Quay lại danh sách');
+    if (['awaiting_payment', 'awaiting_confirmation'].includes(order.status)) {
+      lines.push('', '1. Tôi đã chuyển khoản', '2. Kiểm tra trạng thái mới nhất',
+        '3. Hỗ trợ về đơn này', '', '0. Quay lại danh sách');
+    } else {
+      lines.push('', '1. Kiểm tra trạng thái mới nhất', '2. Hỗ trợ về đơn này', '', '0. Quay lại danh sách');
+    }
     const t = lines.join('\n');
     this.setStep(userId, 'order_detail', { orderId: order.id, username: order.username }, t);
     return [t];
@@ -1184,8 +1409,11 @@ export class ConversationEngine {
     const order = this.orders.byId(conv.data.orderId);
     if (!order || order.zaloUserId !== userId) return this.showMenu(userId, 'Không tìm thấy đơn trong phạm vi tài khoản của bạn. Kiểm tra lại hoặc liên hệ hỗ trợ.');
     if (norm === '0') return this.showOrders(userId);
-    if (norm === '2') return this.startSupport(userId, { username: order.username, orderId: order.id });
-    if (norm !== '1') return this.invalid(userId, conv);
+    const paidOpen = ['awaiting_payment', 'awaiting_confirmation'].includes(order.status);
+    if (paidOpen && norm === '1') return this.claimPaid(userId, order);
+    if (paidOpen && norm === '3') return this.startSupport(userId, { username: order.username, orderId: order.id });
+    if (!paidOpen && norm === '2') return this.startSupport(userId, { username: order.username, orderId: order.id });
+    if (norm !== (paidOpen ? '2' : '1')) return this.invalid(userId, conv);
     if (['completed', 'failed', 'cancelled', 'expired'].includes(order.status)) {
       const done = { completed: 'đã hoàn tất', failed: 'chưa thành công', cancelled: 'đã hủy', expired: 'đã hết hạn' }[order.status];
       return this.showOrderDetail(userId, order, `Đơn ${order.code ?? order.id} ${done}. Trạng thái đơn hiện chưa thay đổi.`);
@@ -1198,6 +1426,57 @@ export class ConversationEngine {
     const saved = this.saveBackendOrder(order, backendOrder);
     if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
     return this.showOrderDetail(userId, saved, `Đã tải trạng thái mới nhất của đơn ${saved.code ?? saved.id}.`);
+  }
+  /** Server -> bot -> customer notice (customer_message command).
+   *  Returns texts for the poller to send. Delivery secrets are fetched
+   *  through the authenticated backend channel, never from the payload. */
+  async handleCustomerMessage(payload = {}) {
+    const userId = payload.zaloUserId;
+    if (!userId) return [];
+    const order = payload.orderCode ? this.orders.byCode(payload.orderCode) : null;
+    const packageName = PAID_PACKAGE_NAMES[payload.packageCode]
+      ?? (payload.packageCode === 'trial_24h' ? 'Gold dùng thử 24 giờ' : 'Locket Gold');
+    if (payload.kind === 'paid_rejected') {
+      if (order) this.orders.update(order, { status: 'cancelled' });
+      return [[
+        'ĐƠN ĐÃ HỦY', '',
+        `Mã đơn: ${payload.orderCode ?? ''}`,
+        `Gói: ${packageName}`,
+        ...(payload.username ? [`Tên Locket của bạn: ${payload.username}`] : []),
+        ...(payload.reason ? ['', `Lý do: ${payload.reason}`] : []), '',
+        'Nếu bạn đã chuyển khoản, nhắn bot gõ: hỗ trợ — admin sẽ kiểm tra và xử lý cho bạn.',
+      ].join('\n')];
+    }
+    if (payload.kind === 'paid_review') {
+      if (order) this.orders.update(order, { status: 'review' });
+      return [[
+        'ĐÃ NHẬN THANH TOÁN, ĐANG KIỂM TRA', '',
+        `Mã đơn: ${payload.orderCode ?? ''}`,
+        `Gói: ${packageName}`, '',
+        'Admin đang kiểm tra để kích hoạt cho bạn. Bạn không cần chuyển lại.',
+        'Có kết quả bot sẽ báo ngay tại đây.',
+      ].join('\n')];
+    }
+    if (payload.kind === 'payment_confirmed' || payload.kind === 'paid_activated') {
+      // Settle through the backend: activation + delivery happen there.
+      if (order) {
+        const backendOrder = await this.backend.getOrderStatus({
+          idempotencyKey: order.idempotencyKey, orderId: order.code, zaloUserId: userId,
+        }).catch(() => null);
+        if (backendOrder) {
+          const saved = this.saveBackendOrder(order, backendOrder);
+          if (saved.status === 'completed') return this.reportOrder(userId, saved, null, backendOrder);
+          if (payload.kind === 'paid_activated') return this.reportOrder(userId, saved, null, backendOrder);
+        }
+      }
+      return [[
+        'ĐÃ XÁC NHẬN THANH TOÁN', '',
+        `Mã đơn: ${payload.orderCode ?? ''}`,
+        `Gói: ${packageName}`, '',
+        'Hệ thống đang kích hoạt Gold cho bạn. Xong bot sẽ báo và hướng dẫn cài đặt ngay tại đây.',
+      ].join('\n')];
+    }
+    return [];
   }
   startSupport(userId, { username, orderId }) {
     const known = username ?? this.knownUsername(userId);

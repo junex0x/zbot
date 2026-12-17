@@ -9,7 +9,8 @@
 //   putTransientQr({ qrPayload, expiresAt }) // admin-only, short expiry, never logged
 // Command types: request_qr | config_sync | takeover | return_to_bot |
 //                test_send | notification_event | logout |
-//                pause_customer | resume_customer | unlink
+//                pause_customer | resume_customer | unlink |
+//                customer_message (server -> customer paid-order notice)
 // Unknown command types are skipped safely (acked, never executed).
 import { backoffDelayMs, MAX_RECONNECT_ATTEMPTS } from '../adapter/adapter.mjs';
 import { loadConfig, normalizeAdminConfigOverrides } from '../config/config.mjs';
@@ -307,6 +308,14 @@ export class Poller {
           this.store.put('pausedCustomers', payload.zaloUserId,
             { paused: false, at: new Date(this.now()).toISOString(), by: payload.by ?? 'admin' });
         }
+        break;
+      }
+      case 'customer_message': {
+        // Paid-order notice from the server (payment confirmed /
+        // activated / rejected / review). Engine builds the plain text
+        // and fetches delivery secrets via the backend channel.
+        const texts = await this.engine.handleCustomerMessage(payload);
+        for (const text of texts) await this.adapter.sendText(payload.zaloUserId, text);
         break;
       }
       case 'unlink': {

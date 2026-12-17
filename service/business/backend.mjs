@@ -44,6 +44,10 @@ export class MockBackend {
     this.createCalls = 0;
     this.statusCalls = 0;
     this.now = opts.now ?? (() => Date.now());
+    this.paidBehavior = opts.paidBehavior ?? 'awaiting'; // awaiting|complete-on-claim
+    this.paidOrdersByKey = new Map();
+    this.paidCreateCalls = 0;
+    this.checkoutUrl = opts.checkoutUrl ?? null; // SePay checkout link when configured
     this.dnsUrl = opts.dnsUrl ?? null;
     this.allowDns = opts.allowDns ?? false;
     this.allowAccessCode = opts.allowAccessCode ?? false;
@@ -103,8 +107,11 @@ export class MockBackend {
     return structuredClone(order);
   }
 
-  async getOrderStatus({ idempotencyKey }) {
+  async getOrderStatus({ idempotencyKey, orderId }) {
     this.statusCalls += 1;
+    const paid = (idempotencyKey && this.paidOrdersByKey.get(idempotencyKey))
+      || [...this.paidOrdersByKey.values()].find((o) => o.code === orderId || o.id === orderId);
+    if (paid) return structuredClone(paid);
     const order = this.ordersByKey.get(idempotencyKey);
     if (!order) return null;
     if (order.status === 'processing' && order.pollsLeft > 0) {
@@ -136,8 +143,69 @@ export class MockBackend {
     };
   }
 
+  /** Paid order: creation never charges/activates. Dedupe mirrors the
+   *  server: same key, or an open order for user+username+package. */
+  async createPaidOrder(input) {
+    this.paidCreateCalls += 1;
+    const prices = { year: 30000, lifetime: 60000 };
+    const names = { year: 'Locket Gold 1 năm', lifetime: 'Locket Gold vĩnh viễn' };
+    const existing = this.paidOrdersByKey.get(input.idempotencyKey)
+      ?? [...this.paidOrdersByKey.values()].find((o) => o.zaloUserId === input.zaloUserId
+        && o.username === input.username && o.packageCode === input.packageKey
+        && ['awaiting_payment', 'awaiting_confirmation', 'activating', 'review'].includes(o.status));
+    if (existing) return { ...structuredClone(existing), created: false };
+    if (this.ownedUsernames.has(input.username) && !this.accessCodes.has(input.username)) {
+      throw new BackendError('FORBIDDEN', 'Tên Locket này đã có trên hệ thống. Bạn xác minh bằng mã riêng admin đã gửi trước, rồi mới mua hoặc gia hạn được.');
+    }
+    const t = new Date(this.now()).toISOString();
+    const order = {
+      id: `paid_${this.paidOrdersByKey.size + 1}`,
+      code: `LS${String(this.paidOrdersByKey.size + 1).padStart(12, '0')}`,
+      username: input.username, packageCode: input.packageKey,
+      packageName: names[input.packageKey], price: prices[input.packageKey],
+      status: 'awaiting_payment', claimed: false, source: 'zalo',
+      zaloUserId: input.zaloUserId, createdAt: t, updatedAt: t,
+      expiresAt: null, dnsUrl: null, accessCode: null,
+      allowDns: false, allowAccessCode: false, attempts: [],
+      payment: {
+        amount: prices[input.packageKey],
+        transferContent: null, checkoutUrl: this.checkoutUrl,
+      },
+    };
+    order.payment.transferContent = order.code;
+    this.paidOrdersByKey.set(input.idempotencyKey, order);
+    return { ...structuredClone(order), created: true };
+  }
+
+  async markPaid({ zaloUserId, orderCode }) {
+    const order = [...this.paidOrdersByKey.values()]
+      .find((o) => o.code === orderCode && o.zaloUserId === zaloUserId);
+    if (!order) throw new BackendError('NOT_FOUND', 'Không tìm thấy đơn này trong tài khoản của bạn.');
+    if (order.status === 'awaiting_payment') {
+      order.claimed = true;
+      order.status = this.paidBehavior === 'complete-on-claim' ? 'completed' : 'awaiting_confirmation';
+      if (order.status === 'completed') {
+        order.expiresAt = new Date(this.now() + 365 * 86400000).toISOString();
+      }
+      order.updatedAt = new Date(this.now()).toISOString();
+    }
+    return structuredClone(order);
+  }
+
+  /** Test helper: simulate SePay/admin confirmation + activation. */
+  confirmPaidOrder(orderCode) {
+    const order = [...this.paidOrdersByKey.values()].find((o) => o.code === orderCode);
+    if (!order) return null;
+    order.claimed = true;
+    order.status = 'completed';
+    order.expiresAt = order.packageCode === 'lifetime'
+      ? null : new Date(this.now() + 365 * 86400000).toISOString();
+    order.updatedAt = new Date(this.now()).toISOString();
+    return structuredClone(order);
+  }
+
   async getOrders({ zaloUserId }) {
-    return [...this.ordersByKey.values()]
+    return [...this.ordersByKey.values(), ...this.paidOrdersByKey.values()]
       .filter((o) => o.zaloUserId === zaloUserId)
       .map((o) => structuredClone(o));
   }
@@ -179,6 +247,14 @@ export class HttpBackendClient {
   getTrialOffer() { return this.#call('trial-offer', {}); }
   checkUsername({ username, zaloUserId } = {}) {
     return this.#call('check-username', { username, zaloUserId });
+  }
+  createPaidOrder({ idempotencyKey, zaloUserId, username, packageKey, source } = {}) {
+    return this.#call('create-paid-order',
+      { idempotencyKey, zaloUserId, username, packageKey, source },
+      { ambiguousOnFailure: true });
+  }
+  markPaid({ zaloUserId, orderCode } = {}) {
+    return this.#call('mark-paid', { zaloUserId, orderCode });
   }
   createTrialOrder({ idempotencyKey, zaloUserId, username, packageCode, source } = {}) {
     return this.#call('create-trial-order',

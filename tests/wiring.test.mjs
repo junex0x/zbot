@@ -145,10 +145,10 @@ test('báo cáo hội thoại lên hàng đợi admin: throttle theo bước, kh
   assert.equal(events.length, 2);
   assert.equal(events[1].payload.step, 'price');
   assert.equal(events[1].payload.displayName, 'Tên Khách');
-  await send('1'); // chọn gói -> liên hệ ngay với username đang chọn
+  await send('1'); // chọn gói -> xác nhận đặt hàng với username đang chọn
   events = queue.events.filter((e) => e.type === 'conversation');
   assert.equal(events.length, 3);
-  assert.equal(events[2].payload.step, 'price_contact');
+  assert.equal(events[2].payload.step, 'paid_confirm');
   // Tin nhóm/tin của mình không báo cáo
   await bot.handleEvent({ eventId: 'rep_g', zaloUserId: 'u1', text: 'menu', isGroup: true, displayName: 'Tên Khách' });
   await bot.handleEvent({ eventId: 'rep_o', zaloUserId: 'u1', text: 'menu', isOwn: true, displayName: 'Tên Khách' });

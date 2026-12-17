@@ -70,16 +70,17 @@ test('journey: khách cũ gõ tắt ghi chú + khung, không qua menu nhóm', as
 });
 
 test('journey: mua gói trả phí với username đang chọn trong 3 tin', async () => {
-  const bot = makeBot();
+  const bot = makeBot({ backendOpts: { checkoutUrl: 'https://hinalkg12.vercel.app/pay/LS000000000001?t=abc' } });
   await bot.activate('u1', 'buyer.locket');
   const j = journey(bot, 'u1');
   await j.say('giá');
-  const contact = await j.say('1');
-  assert.ok(contact.includes('LIÊN HỆ MUA GOLD'));
-  assert.ok(contact.includes('cho username buyer.locket'));
-  assert.ok(contact.includes('https://zalo.me/'));
-  assert.equal(j.inputs, 2);
-  assert.equal(bot.store.all('orders').length, 1); // only the trial order
+  const confirm = await j.say('1');
+  assert.ok(confirm.includes('KIỂM TRA TRƯỚC KHI ĐẶT HÀNG'));
+  const pay = await j.say('1');
+  assert.ok(pay.includes('ĐƠN ĐÃ TẠO — THANH TOÁN'));
+  assert.ok(pay.includes('https://hinalkg12.vercel.app/pay/'));
+  assert.equal(j.inputs, 3);
+  assert.equal(bot.store.all('orders').length, 2); // trial + paid
 });
 
 test('journey: liên kết username thứ hai rồi đổi qua lại', async () => {

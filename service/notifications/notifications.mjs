@@ -60,9 +60,19 @@ export class NotificationQueue {
     if (p.orderCode) lines.push(`Mã đơn: ${p.orderCode}`);
     if (p.source) lines.push(`Nguồn: ${p.source}`);
     if (p.username) lines.push(`Username: ${p.username}`);
-    if (p.packageCode) lines.push(`Gói: ${p.packageCode}`);
+    if (p.packageCode) {
+      const names = { trial_24h: 'Gold dùng thử 24 giờ', trial: 'Gold dùng thử 24 giờ',
+        year: 'Locket Gold 1 năm', lifetime: 'Locket Gold vĩnh viễn' };
+      lines.push(`Gói: ${names[p.packageCode] ?? p.packageCode}`);
+    }
     if (p.amount !== null && p.amount !== undefined) lines.push(`Số tiền: ${formatVnd(p.amount)}`);
-    if (p.status) lines.push(`Trạng thái: ${p.status}`);
+    if (p.status) {
+      const labels = { awaiting_payment: 'Chờ chuyển khoản',
+        awaiting_confirmation: 'Khách báo đã chuyển khoản, chờ xác nhận',
+        paid: 'Đã xác nhận thanh toán', review: 'Cần kiểm tra',
+        completed: 'Đã kích hoạt', pending: 'Đang chờ xử lý', open: 'Đang chờ hỗ trợ' };
+      lines.push(`Trạng thái: ${labels[p.status] ?? p.status}`);
+    }
     if (p.supportId) lines.push(`Mã hỗ trợ: ${p.supportId}`);
     lines.push(`Thời điểm: ${formatTimeVN(item.createdAt)}`);
     if (this.config.adminSiteUrl) lines.push('', 'Mở chi tiết trong admin:', this.config.adminSiteUrl);

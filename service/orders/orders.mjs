@@ -4,9 +4,13 @@ import { createHash } from 'node:crypto';
 
 export const ORDER_STATUS_LABELS = {
   pending: 'Chờ xử lý', pending_approval: 'Chờ duyệt', processing: 'Đang kích hoạt',
-  review: 'Cần kiểm tra', completed: 'Hoàn tất', failed: 'Không thành công',
+  awaiting_payment: 'Chờ chuyển khoản',
+  awaiting_confirmation: 'Đang chờ admin xác nhận',
+  activating: 'Đã xác nhận thanh toán, đang kích hoạt',
+  review: 'Cần kiểm tra', completed: 'Đã kích hoạt', failed: 'Không thành công',
   cancelled: 'Đã hủy', expired: 'Đã hết hạn',
 };
+export const PAID_PACKAGE_NAMES = { year: 'Locket Gold 1 năm', lifetime: 'Locket Gold vĩnh viễn' };
 
 export function idempotencyKeyFor({ zaloUserId, username, packageCode, clientRequestId }) {
   return createHash('sha256')
@@ -40,6 +44,10 @@ export class OrderBook {
   hasPendingForUsername(username) {
     return this.store.all('orders').some(
       (o) => o.username === username
-        && ['pending', 'pending_approval', 'processing', 'review'].includes(o.status));
+        && ['pending', 'pending_approval', 'processing', 'review',
+          'awaiting_payment', 'awaiting_confirmation', 'activating'].includes(o.status));
+  }
+  byCode(code) {
+    return this.store.all('orders').find((o) => o.code === code) ?? null;
   }
 }
